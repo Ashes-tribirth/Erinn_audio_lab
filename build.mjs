@@ -1,7 +1,7 @@
 import {build} from 'esbuild';
 import {mkdir,cp,copyFile} from 'node:fs/promises';
 await mkdir('dist',{recursive:true});
-for(const name of ['index.html','style.css','sample.wav'])await copyFile(name,'dist/'+name);
+for(const name of ['index.html','style.css'])await copyFile(name,'dist/'+name);
 await cp('node_modules/@spotify/basic-pitch/model','dist/model',{recursive:true});
 await copyFile('node_modules/@spotify/basic-pitch/LICENSE','dist/model/LICENSE.txt');
 await mkdir('dist/licenses',{recursive:true});

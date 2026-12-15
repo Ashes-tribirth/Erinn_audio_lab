@@ -85,7 +85,7 @@ async function convert(){
  if(!files.length)throw Error('先に音源を選んでください。');
  const key=el('method').value+el('sense').value;if(notes.length&&sourceKey===key){render();return}
  const pending=[];let midiTempo;el('progress').hidden=false;el('progress').value=0;el('result').hidden=true;
- for(const id of ['files','demo','rebuild'])el(id).disabled=true;
+ for(const id of ['files','rebuild'])el(id).disabled=true;
  try{
  for(let i=0;i<files.length;i++){const f=files[i];status(f.name+' を読み込み中…');const data=await f.arrayBuffer();
  if(/\.midi?$/i.test(f.name)){let m;try{m=new Midi(data)}catch{throw Error('MIDIを読み込めません。標準MIDI形式で保存し直してください。')}midiTempo??=m.header.tempos[0]?.bpm;
@@ -95,11 +95,10 @@ async function convert(){
  status(f.name+' を採譜中…');const found=await analyzeSamples(mono,+el('sense').value/100,v=>{el('progress').value=(i+v)/files.length;status(f.name+' を採譜中　'+Math.round(v*100)+'%')},el('method').value);
  for(const n of found)pending.push({...n,track:f.name});
  }if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');notes=pending;sourceKey=key;sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));render();
- }finally{el('progress').hidden=true;for(const id of ['files','demo','rebuild'])el(id).disabled=false}
+ }finally{el('progress').hidden=true;for(const id of ['files','rebuild'])el(id).disabled=false}
 }
 async function choose(list){stop();voiceInstruments.clear();for(const u of urls)URL.revokeObjectURL(u);urls=[];files=list;notes=[];sections=[];el('original').replaceChildren();el('result').hidden=true;for(const f of files)original(f);await convert()}
 el('files').onchange=()=>choose([...el('files').files]).catch(e=>status(e.message));
-el('demo').onclick=async()=>{try{const r=await fetch('./sample.wav');if(!r.ok)throw Error('サンプルを取得できません。ページを再読み込みしてください。');await choose([new File([await r.blob()],'サンプル曲.wav',{type:'audio/wav'})])}catch(e){status(e.message)}};
 el('rebuild').onclick=()=>convert().catch(e=>status(e.message));el('stop').onclick=stop;
 el('play').onclick=()=>{const events=[];for(const s of sections)for(const v of s.voices)for(const n of parseMML(v.mml))events.push({...n,start:n.start+s.startTick*60/playBpm/8,voiceKey:voiceKey(v.player,v.index)});play(events).catch(e=>status(e.message))};
 el('mid').onclick=()=>{const midi=new Midi();midi.header.setTempo(sourceBpm);const tracks=new Map();for(const n of notes){if(!tracks.has(n.track))tracks.set(n.track,midi.addTrack());tracks.get(n.track).addNote({midi:n.pitch,time:n.start,duration:n.duration,velocity:n.velocity})}save(midi.toArray(),'audio/midi','erin-transcription.mid')};
