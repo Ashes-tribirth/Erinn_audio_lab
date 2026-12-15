@@ -4,7 +4,28 @@ import {arrange,estimateBpm,parseMML} from './arrange.js';
 window.analyzeSamples=analyzeSamples;
 const el=id=>document.getElementById(id);
 const status=message=>el('status').textContent=message;
-const instruments={'リュート':3,'マンドリン':3,'ピアノ':3,'フルート':1,'バイオリン':1,'手動指定':6};
+const instruments={'リュート':3,'マンドリン':3,'ピアノ':3,'フルート':1,'バイオリン':1,'シャリュモー':3,'シロフォン':1,'バスドラム':1,'手動指定':6};
+// Preview synthesis approximates instrument families. It does not use game audio.
+const sounds={
+ 'リュート':{partials:[1,.45,.24,.12],decay:.15,attack:.008},
+ 'マンドリン':{partials:[1,.75,.5,.3,.16],decay:.05,attack:.004},
+ 'ピアノ':{partials:[1,.5,.2,.12,.07],decay:.13,attack:.006},
+ 'フルート':{partials:[1,.16,.04],decay:.65,attack:.055},
+ 'バイオリン':{partials:[1,.7,.48,.3,.2,.14],decay:.65,attack:.065},
+ 'シャリュモー':{partials:[1,.05,.65,.03,.3],decay:.6,attack:.035},
+ 'シロフォン':{partials:[1,.12,.35,.08,.18],decay:.025,attack:.003},
+ 'バスドラム':{partials:[1,.15,.04],decay:.015,attack:.003}
+};
+const voiceInstruments=new Map(),activeSounds=new Set();
+function voiceKey(player,index){return player+':'+index}
+function waveFor(name){
+ const sound=sounds[name]||sounds['リュート'];
+ return ctx.createPeriodicWave(new Float32Array(sound.partials.length+1),Float32Array.from([0,...sound.partials]));
+}
+function changeVoice(key,name){
+ voiceInstruments.set(key,name);
+ for(const active of activeSounds) if(active.key===key) active.oscillator.setPeriodicWave(waveFor(name));
+}
 let ctx,files=[],notes=[],sections=[],players=[],sourceBpm=120,playBpm=120,urls=[],sourceKey='',playId=0,bus;
 const dom=(tag,content)=>{const node=document.createElement(tag);if(content!=null)node.textContent=content;return node};
 function select(values,initial){const s=dom('select');for(const v of values)s.add(new Option(v,v));s.value=initial;return s}
@@ -22,15 +43,20 @@ function setPlayers(){
 }
 function readPlayers(){return [...el('players').children].map(b=>{const [ins,v,vol,lo,hi]=b.querySelectorAll('select,input');return {instrument:ins.value,polyphony:+v.value,volume:+vol.value,low:+lo.value,high:+hi.value}})}
 for(let n=1;n<=6;n++)el('count').add(new Option(n+'人',n));setPlayers();el('count').onchange=setPlayers;
-function stop(){playId++;if(bus){bus.disconnect();bus=null;}}
+function stop(){playId++;if(bus){bus.disconnect();bus=null;}activeSounds.clear();}
 async function play(events){
  stop();ctx ||= new AudioContext();await ctx.resume();const id=playId;
  bus=ctx.createGain();bus.gain.value=.24/Math.sqrt(Math.max(1,players.length));bus.connect(ctx.destination);
  const start=ctx.currentTime+.06;let cursor=0;events.sort((a,b)=>a.start-b.start);
  function tick(){if(id!==playId)return;while(cursor<events.length&&events[cursor].start<ctx.currentTime-start+.35){
   const e=events[cursor++],t=start+e.start,end=t+Math.max(.025,e.duration),g=ctx.createGain(),o=ctx.createOscillator();
-  const plucked=['リュート','マンドリン','ピアノ'].includes(e.instrument);o.type=e.instrument==='バイオリン'?'sawtooth':e.instrument==='フルート'?'sine':'triangle';o.frequency.value=440*2**((e.pitch-69)/12);
-  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(e.velocity*.55,t+.012);g.gain.exponentialRampToValueAtTime(Math.max(.0001,e.velocity*(plucked?.06:.4)),end);g.gain.linearRampToValueAtTime(0,end+.035);o.connect(g);g.connect(bus);o.start(t);o.stop(end+.04);o.onended=()=>{o.disconnect();g.disconnect()};
+  const name=voiceInstruments.get(e.voiceKey)||e.instrument||'リュート';
+  const sound=sounds[name]||sounds['リュート'];
+  o.setPeriodicWave(waveFor(name));o.frequency.value=440*2**((e.pitch-69)/12);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(e.velocity*.55,Math.min(end,t+sound.attack));g.gain.exponentialRampToValueAtTime(Math.max(.0001,e.velocity*sound.decay),end);g.gain.linearRampToValueAtTime(0,end+.035);
+  o.connect(g);g.connect(bus);o.start(t);o.stop(end+.04);
+  const active={key:e.voiceKey,oscillator:o};activeSounds.add(active);
+  o.onended=()=>{activeSounds.delete(active);o.disconnect();g.disconnect()};
  }if(cursor<events.length)setTimeout(tick,100)}tick();
 }
 function action(label,fn){const b=dom('button',label);b.onclick=()=>Promise.resolve().then(fn).catch(e=>status(e.message));return b}
@@ -44,8 +70,14 @@ function render(){
  el('summary').textContent=notes.length+'音を採譜 ／ 元テンポ '+sourceBpm+' BPM ／ '+sections.length+'区間。'+(poly?'同時発音が多い曲です。独奏には3和音のリュートまたはピアノを推奨します。':'旋律中心ならリュート、単旋律ならフルートでも演奏できます。');
  sections.forEach((s,i)=>{el('voices').append(dom('h3','区間 '+(i+1)));for(const v of s.voices){
   const box=dom('div');box.className='voice';const ta=dom('textarea');ta.readOnly=true;ta.value=v.mml;ta.setAttribute('aria-label','楽譜コード');
-  const label=(v.player+1)+'人目 '+players[v.player].instrument+'・'+(v.index===0?'メロディー':'和音'+v.index);
-  box.append(dom('strong',label+'　'+v.mml.length+'字'),ta,action('コピー',async()=>{try{await navigator.clipboard.writeText(v.mml);status(label+'をコピーしました。')}catch{ta.focus();ta.select();status('楽譜を選択しました。コピーを選んでください。')}}),action('試聴',()=>play(parseMML(v.mml).map(n=>({...n,instrument:players[v.player].instrument})))),action('MML保存',()=>save(v.mml,'text/plain','erin-'+(i+1)+'-'+(v.player+1)+'-'+(v.index+1)+'.mml')));el('voices').append(box);
+  const label=(v.player+1)+'人目・'+(v.index===0?'メロディー':'和音'+v.index);
+  const key=voiceKey(v.player,v.index);
+  if(!voiceInstruments.has(key))voiceInstruments.set(key,sounds[players[v.player].instrument]?players[v.player].instrument:'リュート');
+  const instrument=select(Object.keys(sounds),voiceInstruments.get(key));
+  instrument.setAttribute('aria-label',label+'の試聴楽器');
+  instrument.onchange=()=>{changeVoice(key,instrument.value);for(const other of el('voices').querySelectorAll('select[data-voice-key]'))if(other.dataset.voiceKey===key)other.value=instrument.value;};
+  instrument.dataset.voiceKey=key;
+  box.append(dom('strong',label+'　'+v.mml.length+'字'),field('試聴楽器',instrument),ta,action('コピー',async()=>{try{await navigator.clipboard.writeText(v.mml);status(label+'をコピーしました。')}catch{ta.focus();ta.select();status('楽譜を選択しました。コピーを選んでください。')}}),action('試聴',()=>play(parseMML(v.mml).map(n=>({...n,voiceKey:key})))),action('MML保存',()=>save(v.mml,'text/plain','erin-'+(i+1)+'-'+(v.player+1)+'-'+(v.index+1)+'.mml')));el('voices').append(box);
  }});el('result').hidden=false;status('楽譜ができました。');
 }
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
@@ -65,9 +97,9 @@ async function convert(){
  }if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');notes=pending;sourceKey=key;sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));render();
  }finally{el('progress').hidden=true;for(const id of ['files','demo','rebuild'])el(id).disabled=false}
 }
-async function choose(list){stop();for(const u of urls)URL.revokeObjectURL(u);urls=[];files=list;notes=[];sections=[];el('original').replaceChildren();el('result').hidden=true;for(const f of files)original(f);await convert()}
+async function choose(list){stop();voiceInstruments.clear();for(const u of urls)URL.revokeObjectURL(u);urls=[];files=list;notes=[];sections=[];el('original').replaceChildren();el('result').hidden=true;for(const f of files)original(f);await convert()}
 el('files').onchange=()=>choose([...el('files').files]).catch(e=>status(e.message));
 el('demo').onclick=async()=>{try{const r=await fetch('./sample.wav');if(!r.ok)throw Error('サンプルを取得できません。ページを再読み込みしてください。');await choose([new File([await r.blob()],'サンプル曲.wav',{type:'audio/wav'})])}catch(e){status(e.message)}};
 el('rebuild').onclick=()=>convert().catch(e=>status(e.message));el('stop').onclick=stop;
-el('play').onclick=()=>{const events=[];for(const s of sections)for(const v of s.voices)for(const n of parseMML(v.mml))events.push({...n,start:n.start+s.startTick*60/playBpm/8,instrument:players[v.player].instrument});play(events).catch(e=>status(e.message))};
+el('play').onclick=()=>{const events=[];for(const s of sections)for(const v of s.voices)for(const n of parseMML(v.mml))events.push({...n,start:n.start+s.startTick*60/playBpm/8,voiceKey:voiceKey(v.player,v.index)});play(events).catch(e=>status(e.message))};
 el('mid').onclick=()=>{const midi=new Midi();midi.header.setTempo(sourceBpm);const tracks=new Map();for(const n of notes){if(!tracks.has(n.track))tracks.set(n.track,midi.addTrack());tracks.get(n.track).addNote({midi:n.pitch,time:n.start,duration:n.duration,velocity:n.velocity})}save(midi.toArray(),'audio/midi','erin-transcription.mid')};
