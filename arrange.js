@@ -85,6 +85,7 @@ function distribute(notes,bpm,players) {
         if(pitch===null || pitches.has(pitch)) continue;
         const past=v.events.at(-1), busy=past && past.end>start;
         // Sustain the high and low registers against inner moving accompaniment.
+        if (busy && n.end - n.start <= 2 && past.end - start > 2 && n.velocity < past.velocity * .65) continue;
         if(busy && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
         const role=voices.indexOf(v);
         const score=(role===rank?8:0)-Math.abs(pitch-n.pitch)*1.4
