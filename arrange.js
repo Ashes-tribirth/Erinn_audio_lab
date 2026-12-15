@@ -1,0 +1,210 @@
+// A quarter is eight ticks, giving a 32nd-note grid. All voices share the grid.
+const Q = 8;
+const names = ['C','C+','D','D+','E','F','F+','G','G+','A','A+','B'];
+const lengths = [[48,'1.'],[32,'1'],[24,'2.'],[16,'2'],[12,'4.'],[8,'4'],[6,'8.'],[4,'8'],[3,'16.'],[2,'16'],[1,'32']];
+const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+
+export function estimateBpm(notes) {
+  const times = notes.map(n=>n.start).filter(Number.isFinite).sort((a,b)=>a-b);
+  const attacks = [];
+  for(const t of times) if(!attacks.length || t-attacks.at(-1)>.045) attacks.push(t);
+  if(attacks.length<3) return 120;
+  const scores = new Float64Array(201);
+  for(let i=0;i<attacks.length;i++) {
+    for(let j=i+1;j<Math.min(i+9,attacks.length);j++) {
+      const gap=attacks[j]-attacks[i];
+      if(gap>2) break;
+      for(const beats of [.5,1,2,3,4]) {
+        const bpm=60*beats/gap;
+        if(bpm<55 || bpm>200) continue;
+        for(let b=Math.max(55,Math.round(bpm)-2);b<=Math.min(200,Math.round(bpm)+2);b++) {
+          scores[b]+=Math.exp(-.5*((b-bpm)/1.2)**2)*(beats===1?1:.45)/(j-i);
+        }
+      }
+    }
+  }
+  let best=120;
+  for(let b=55;b<=200;b++) if(scores[b]>scores[best]) best=b;
+  return best;
+}
+
+function fold(p,low,high) {
+  while(p<low) p+=12;
+  while(p>high) p-=12;
+  return p>=low?p:null;
+}
+
+function distribute(notes,bpm,players) {
+  const voices=players.flatMap((p,player)=>Array.from({length:p.polyphony},(_,index)=>({
+    player,index,low:p.low??28,high:p.high??101,volume:p.volume??12,events:[]
+  })));
+  const groups=new Map();
+  for(const n of notes) {
+    if(!Number.isFinite(n.start)||!Number.isFinite(n.duration)||!Number.isFinite(n.pitch)||n.duration<=0) continue;
+    const start=Math.max(0,Math.round(n.start*bpm*Q/60));
+    const end=Math.max(start+1,Math.round((n.start+n.duration)*bpm*Q/60));
+    if(!groups.has(start)) groups.set(start,new Map());
+    const pitch=Math.round(n.pitch), group=groups.get(start);
+    const note={start,end,pitch,velocity:n.velocity??.7,track:n.track};
+    const existing=group.get(pitch);
+    if(!existing || existing.velocity<note.velocity) group.set(pitch,note);
+  }
+  const previous=new Map();
+  const motif=new Map();
+  for(const group of groups.values()) for(const n of group.values()) {
+    // Count recurring accompaniment figures by register, duration and metrical position.
+    n.figure=[n.track??'',n.pitch,n.end-n.start,n.start%(4*Q)].join('/');
+    motif.set(n.figure,(motif.get(n.figure)||0)+1);
+  }
+  for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])) {
+    const pending=[...group.values()].sort((a,b)=>b.pitch-a.pitch);
+    // Named vocal/lead stems provide stronger evidence than register alone.
+    const lead=pending.findIndex(n=>/vocal|melody|lead|ボーカル|歌唱|主旋律/i.test(String(n.track??'')));
+    const first=pending.splice(Math.max(0,lead),1)[0],last=pending.pop();
+    const ordered=[first];
+    if(last) ordered.push(last);
+    const classes=new Set(ordered.map(n=>n.pitch%12));
+    while(pending.length) {
+      function harmonyScore(n) {
+        const interval=last?(n.pitch-last.pitch+120)%12:0;
+        const definesChord=[3,4,10,11].includes(interval)?.5:0;
+        return (classes.has(n.pitch%12)?0:2)+definesChord+n.velocity
+          +Math.min(1,(n.end-n.start)*.04)+Math.min(.8,Math.log2(motif.get(n.figure))*.15);
+      }
+      let best=0;
+      for(let i=1;i<pending.length;i++) if(harmonyScore(pending[i])>harmonyScore(pending[best])) best=i;
+      const selected=pending.splice(best,1)[0];
+      classes.add(selected.pitch%12); ordered.push(selected);
+    }
+    const occupied=new Set(), pitches=new Set();
+    for(let rank=0;rank<ordered.length;rank++) {
+      const n=ordered[rank]; let chosen=null, highScore=-Infinity;
+      for(const v of voices) {
+        if(occupied.has(v)) continue;
+        const pitch=fold(n.pitch,v.low,v.high);
+        if(pitch===null || pitches.has(pitch)) continue;
+        const past=v.events.at(-1), busy=past && past.end>start;
+        // Sustain the high and low registers against inner moving accompaniment.
+        if(busy && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
+        const role=voices.indexOf(v);
+        const score=(role===rank?8:0)-Math.abs(pitch-n.pitch)*1.4
+          -(busy?18:0)-(past?Math.abs(past.pitch-pitch)*.3:0)
+          +(n.track!==undefined && previous.get(v)===n.track?3:0);
+        if(score>highScore) { highScore=score; chosen={v,pitch}; }
+      }
+      if(!chosen) continue;
+      const {v,pitch}=chosen,past=v.events.at(-1);
+      if(past && past.end>start) past.end=start;
+      v.events.push({...n,pitch});
+      occupied.add(v); pitches.add(pitch); previous.set(v,n.track);
+    }
+  }
+  return voices;
+}
+
+function firstOverlap(events,start) {
+  let lo=0,hi=events.length;
+  while(lo<hi) {
+    const mid=(lo+hi)>>1;
+    if(events[mid].end<=start) lo=mid+1; else hi=mid;
+  }
+  return lo;
+}
+
+function encode(v,start,end,bpm) {
+  const tokens=[]; let cursor=start,octave=null;
+  function emit(symbol,ticks) {
+    let tied=false;
+    for(const [size,len] of lengths) while(ticks>=size) {
+      tokens.push([symbol,len,tied && symbol!=='R']);
+      tied=true; ticks-=size;
+    }
+  }
+  for(let i=firstOverlap(v.events,start);i<v.events.length;i++) {
+    const n=v.events[i];
+    if(n.start>=end) break;
+    if(n.start>cursor) emit('R',n.start-cursor);
+    const oct=Math.floor(n.pitch/12)-1;
+    if(oct!==octave) {
+      tokens.push(octave!==null && Math.abs(oct-octave)===1?(oct>octave?'>':'<'):'O'+oct);
+      octave=oct;
+    }
+    emit(names[n.pitch%12],Math.min(n.end,end)-Math.max(n.start,start));
+    cursor=Math.min(n.end,end);
+  }
+  if(cursor<end) emit('R',end-cursor);
+  const counts=new Map();
+  for(const tok of tokens) if(Array.isArray(tok)) {
+    const d=tok[1].replace('.',''); counts.set(d,(counts.get(d)||0)+d.length);
+  }
+  let def='4',gain=counts.get(def)||0;
+  for(const [d,savings] of counts) if(savings-d.length-1>gain) {def=d; gain=savings-d.length-1;}
+  const volume=clamp(Math.round(v.volume),0,15);
+  return 'T'+bpm+'V'+volume+(def==='4'?'':'L'+def)+tokens.map(tok=>{
+    if(typeof tok==='string') return tok;
+    const [s,len,tie]=tok;
+    return (tie?'&':'')+s+(len.replace('.','')===def?len.replace(def,''):len);
+  }).join('');
+}
+
+export function arrange(notes,sourceBpm,players,limit=2400,playBpm=sourceBpm) {
+  if(!Number.isFinite(sourceBpm)||sourceBpm<=0 || !Number.isFinite(playBpm)||playBpm<1) throw Error('テンポを正の数で指定してください。');
+  if(!players.length || players.some(p=>!Number.isInteger(p.polyphony)||p.polyphony<1||p.polyphony>6)) throw Error('各奏者の声部数を1〜6にしてください。');
+  if(!Number.isFinite(limit)||limit<18) throw Error('文字数の上限が小さすぎます。');
+  const voices=distribute(notes,sourceBpm,players);
+  const total=Math.max(0,...voices.map(v=>v.events.at(-1)?.end||0));
+  const sections=[];
+  const render=(start,end)=>voices.map(v=>({player:v.player,index:v.index,mml:encode(v,start,end,Math.round(playBpm))}));
+  for(let start=0;start<total;) {
+    let length=Math.min(32*32,total-start);
+    let good=0,bad=total-start+1,result;
+    // Grow locally so long scores do not repeatedly render the whole suffix.
+    while(length>good && length<bad) {
+      const attempt=render(start,start+length);
+      if(attempt.every(v=>v.mml.length<=limit)) {
+        good=length; result=attempt; length=Math.min(length*2,total-start);
+      } else {bad=length; break;}
+    }
+    while(bad-good>1) {
+      const mid=Math.floor((good+bad)/2),attempt=render(start,start+mid);
+      if(attempt.every(v=>v.mml.length<=limit)) {good=mid; result=attempt;} else bad=mid;
+    }
+    if(!good) throw Error('文字数の上限を増やしてください。');
+    if(start+good<total && good>=32) {
+      good-=good%32; result=render(start,start+good);
+      // Compression lengths can vary at a shortened last note.
+      while(result.some(v=>v.mml.length>limit) && good>1) result=render(start,start+--good);
+    }
+    sections.push({voices:result,startTick:start,endTick:start+good});
+    start+=good;
+  }
+  return sections;
+}
+
+export function parseMML(mml) {
+  const str=mml.toUpperCase().replace(/\s/g,'');
+  const notes=[]; let pos=0,bpm=120,oct=4,def=4,velocity=1,time=0,tie=false;
+  const pattern=/([TOLV])(\d+)|([<>])|(&)|([A-GR])([+#-]?)(\d*)(\.?)/y;
+  while(pos<str.length) {
+    pattern.lastIndex=pos;
+    const m=pattern.exec(str);
+    if(!m) throw Error('MMLを読み取れません（'+(pos+1)+'文字目）。');
+    pos=pattern.lastIndex;
+    if(m[1]) {
+      const val=Number(m[2]);
+      if(m[1]==='T') bpm=val; if(m[1]==='O') oct=val;
+      if(m[1]==='V') velocity=val/15; if(m[1]==='L') def=val;
+    } else if(m[3]) oct+=m[3]==='>'?1:-1;
+    else if(m[4]) tie=true;
+    else {
+      const duration=240/bpm/(Number(m[7])||def)*(m[8]?1.5:1);
+      if(m[5]!=='R') {
+        const pitch=(oct+1)*12+names.indexOf(m[5])+(m[6]==='-'?-1:m[6]?1:0);
+        if(tie && notes.at(-1)?.pitch===pitch) notes.at(-1).duration+=duration;
+        else notes.push({pitch,start:time,duration,velocity});
+      }
+      time+=duration; tie=false;
+    }
+  }
+  return notes;
+}

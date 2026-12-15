@@ -1,0 +1,170 @@
+import * as tf from "@tensorflow/tfjs";
+import {setWasmPaths} from "@tensorflow/tfjs-backend-wasm";
+
+const RATE = 22050;
+const WINDOW = 43844; // Spotify model's fixed input size
+const OVERLAP = 7680;
+const STEP = WINDOW - OVERLAP;
+const TRIM = 15;
+const PITCH_COUNT = 88;
+const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+let pendingModel;
+
+async function loadModel() {
+  const directory = new URL("./model/", location.href).href;
+  setWasmPaths(directory);
+  // Safari and devices without compatible WASM kernels can use WebGL or JS.
+  for (const backend of ["wasm", "webgl", "cpu"]) {
+    try {
+      if (await tf.setBackend(backend)) break;
+    } catch { /* Try the next locally bundled backend. */ }
+  }
+  await tf.ready();
+  return tf.loadGraphModel(directory + "model.json");
+}
+
+function getModel() {
+  if (!pendingModel) pendingModel = loadModel().catch(error => {
+    pendingModel = null;
+    throw new Error("採譜モデルを読み込めませんでした。通信を確認して再度お試しください。軽量方式も利用できます。", {cause:error});
+  });
+  return pendingModel;
+}
+
+// Stateful note decoder. A held pitch survives across inference windows.
+// New local onset peaks can rearticulate a pitch without an intervening rest.
+function noteDecoder(sensitivity, out) {
+  const voices = Array.from({length:PITCH_COUNT}, () => ({
+    start:null, last:0, peak:0, prev:0, before:0
+  }));
+  const sustain = .41 - .26*sensitivity;
+  const attack = .63 - .29*sensitivity;
+  function finish(v, pitch, end) {
+    if (v.start !== null && end-v.start >= .050) {
+      out.push({pitch:pitch+21, start:v.start, duration:end-v.start, velocity:Math.min(1,v.peak)});
+    }
+    v.start = null;
+    v.peak = 0;
+  }
+  return {
+    frame(time, frames, onsets, offset) {
+      for (let pitch=0; pitch<PITCH_COUNT; pitch++) {
+        const v=voices[pitch], energy=frames[offset+pitch], onset=onsets[offset+pitch];
+        const peak = v.prev > attack && v.prev >= v.before && v.prev > onset;
+        if (v.start !== null && peak && time-v.start > .095 && energy >= sustain) {
+          finish(v,pitch,Math.max(v.start,time-.012));
+        }
+        if (energy >= sustain) {
+          if (v.start === null && (peak || onset >= attack || energy > sustain+.09)) {
+            v.start = Math.max(0,time-(peak ? .012 : 0));
+          }
+          v.last=time; v.peak=Math.max(v.peak,energy);
+        } else if (v.start !== null && time-v.last > .046) {
+          finish(v,pitch,v.last+.012);
+        }
+        v.before=v.prev; v.prev=onset;
+      }
+    },
+    flush(end) { voices.forEach((v,i)=>finish(v,i,Math.min(end,v.last+.012))); }
+  };
+}
+
+async function basicPitch(samples, sensitivity, progress) {
+  const model=await getModel();
+  const out=[], decoder=noteDecoder(sensitivity,out);
+  const input=new Float32Array(WINDOW);
+  for(let base=0;base<samples.length;base+=STEP) {
+    input.fill(0);
+    const left=base-OVERLAP/2;
+    const sourceStart=Math.max(0,left);
+    input.set(samples.subarray(sourceStart,Math.max(sourceStart,Math.min(left+WINDOW,samples.length))),sourceStart-left);
+    const tensors=tf.tidy(()=>{
+      const batch=tf.tensor3d(input,[1,WINDOW,1]);
+      return model.execute(batch,["Identity_1","Identity_2"]);
+    });
+    try {
+      const [frames,onsets]=await Promise.all(tensors.map(t=>t.data()));
+      const count=tensors[0].shape[1]-2*TRIM;
+      for(let f=0;f<count;f++) {
+        const t=(base+f*STEP/count)/RATE;
+        if(t>=samples.length/RATE) break;
+        decoder.frame(t,frames,onsets,(f+TRIM)*PITCH_COUNT);
+      }
+    } finally { tf.dispose(tensors); }
+    progress(Math.min(1,(base+STEP)/samples.length));
+    await pause();
+  }
+  decoder.flush(samples.length/RATE);
+  return out;
+}
+
+// In-place radix-2 FFT on a Hann-windowed frame.
+function powerSpectrum(samples, center, re, im, window, powers) {
+  const size=re.length;
+  im.fill(0);
+  for(let i=0,j=0;i<size;i++) {
+    re[j]=(samples[center+i-size/2] || 0)*window[i];
+    let bit=size>>1;
+    while(j&bit){j^=bit;bit>>=1;}
+    j^=bit;
+  }
+  for(let span=2;span<=size;span*=2) {
+    const angle=-2*Math.PI/span, dr=Math.cos(angle), di=Math.sin(angle);
+    for(let i=0;i<size;i+=span) {
+      let wr=1,wi=0;
+      for(let j=i;j<i+span/2;j++) {
+        const k=j+span/2, real=re[k]*wr-im[k]*wi, imag=re[k]*wi+im[k]*wr;
+        re[k]=re[j]-real; im[k]=im[j]-imag;
+        re[j]+=real; im[j]+=imag;
+        const next=wr*dr-wi*di;
+        wi=wr*di+wi*dr;wr=next;
+      }
+    }
+  }
+  for(let i=0;i<powers.length;i++) powers[i]=Math.hypot(re[i],im[i]);
+}
+
+async function spectral(samples,sensitivity,progress) {
+  const size=4096, hop=441;
+  const re=new Float32Array(size), im=new Float32Array(size), power=new Float32Array(size/2);
+  const window=Float32Array.from(re,(_,i)=>.5-.5*Math.cos(2*Math.PI*i/size));
+  const active=new Map(), out=[];
+  function close(pitch,note,time) {
+    if(time-note.start>=.065) out.push({pitch,start:note.start,duration:time-note.start,velocity:Math.min(1,note.peak/180)});
+    active.delete(pitch);
+  }
+  for(let center=0;center<samples.length;center+=hop) {
+    powerSpectrum(samples,center,re,im,window,power);
+    const max=Math.max(...power), peaks=[];
+    for(let k=5;k<980;k++) {
+      const amp=power[k];
+      if(amp<Math.max(1.25,max*(.2-.14*sensitivity)) || amp<=power[k-1] || amp<=power[k+1])continue;
+      const a=Math.log(power[k-1]+1e-9), b=Math.log(amp+1e-9), c=Math.log(power[k+1]+1e-9);
+      const hz=(k+.5*(a-c)/(a-2*b+c))*RATE/size;
+      const pitch=Math.round(69+12*Math.log2(hz/440));
+      if(pitch<21 || pitch>108) continue;
+      if(peaks.some(p=>{const ratio=hz/p.hz, n=Math.round(ratio); return n>=2 && n<=7 && Math.abs(ratio/n-1)<.014 && amp<p.amp*.92;})) continue;
+      peaks.push({pitch,hz,amp});
+    }
+    const time=center/RATE, heard=new Set();
+    for(const p of peaks.sort((a,b)=>b.amp-a.amp).slice(0,10)) {
+      heard.add(p.pitch);
+      const note=active.get(p.pitch)||{start:time,peak:0,last:time};
+      note.last=time;note.peak=Math.max(note.peak,p.amp);active.set(p.pitch,note);
+    }
+    for(const [pitch,note] of active) if(!heard.has(pitch) && time-note.last>=.035)close(pitch,note,note.last+hop/RATE);
+    if(center%(hop*50)===0){progress(center/samples.length);await pause();}
+  }
+  for(const [pitch,note] of active)close(pitch,note,Math.min(samples.length/RATE,note.last+hop/RATE));
+  return out;
+}
+
+export async function analyzeSamples(samples,sensitivity=.5,progress=()=>{},method='ai') {
+  if(!(samples instanceof Float32Array)||samples.length===0)throw new Error("音声データが空です。MP3またはWAVを選び直してください。");
+  if(!Number.isFinite(sensitivity)||sensitivity<0||sensitivity>1)throw new Error("採譜感度の値が範囲外です。");
+  if(!["ai","spectral"].includes(method))throw new Error("採譜方式を選び直してください。");
+  progress(0);
+  const notes=method==="spectral" ? await spectral(samples,sensitivity,progress) : await basicPitch(samples,sensitivity,progress);
+  progress(1);
+  return notes.sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
+}
