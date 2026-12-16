@@ -41,15 +41,67 @@ function chooseGrid(notes,bpm) {
   return triplet+1e-8<regular ? 4 : 3;
 }
 
-function distribute(notes,bpm,players,grid) {
+// Find a shared set of representable boundaries near the source times.
+// A voice can express any gap made from 64th and 48th lengths (3 and 4 ticks).
+const boundaryKey=t=>Math.round(t*1e6)/1e6;
+function mixedBoundaries(notes,bpm) {
+  const points=new Set([0]);
+  for(const n of notes) if(Number.isFinite(n.start)&&Number.isFinite(n.duration)&&n.duration>0) {
+    points.add(boundaryKey(Math.max(0,n.start*bpm*Q/60)));
+    points.add(boundaryKey(Math.max(0,(n.start+n.duration)*bpm*Q/60)));
+  }
+  const times=[...points].sort((a,b)=>a-b), rows=[];
+  for(let i=0;i<times.length;i++) {
+    const t=times[i], center=Math.round(t), row=[];
+    for(let q=Math.max(0,center-4);q<=center+4;q++) {
+      if(i===0 && t===0 && q!==0) continue;
+      let cost=Infinity, prev=-1;
+      if(i===0) cost=(q-t)**2;
+      else for(let k=0;k<rows[i-1].length;k++) {
+        const entry=rows[i-1][k],gap=q-entry.q;
+        if(gap<3||gap===5) continue;
+        const value=entry.cost+(q-t)**2;
+        if(value<cost){cost=value;prev=k;}
+      }
+      if(Number.isFinite(cost))row.push({q,cost,prev});
+    }
+    if(!row.length)return null;
+    rows.push(row);
+  }
+  const result=new Map();let index=rows.at(-1).reduce((best,x,i,a)=>x.cost<a[best].cost?i:best,0);
+  for(let i=times.length-1;i>=0;i--){const entry=rows[i][index];result.set(times[i],entry.q);index=entry.prev;}
+  return result;
+}
+
+// Lookup table, as used by established MML editors, avoids losing a remainder
+// when ordinary and triplet lengths occur together.
+const durationTable=[[]];
+for(let n=1;n<=575;n++) {
+ let best=null;
+ for(const [size,len] of lengths) if(size<=n && durationTable[n-size]) {
+  const candidate=[...durationTable[n-size],len];
+  if(!best || candidate.length<best.length)best=candidate;
+ }
+ durationTable[n]=best;
+}
+function durationParts(ticks) {
+ const parts=[];
+ while(ticks>=576){parts.push('1.');ticks-=288;}
+ if(!durationTable[ticks] && parts.length){parts.pop();ticks+=288;}
+ if(!durationTable[ticks])throw Error('音符の長さをMMLに変換できませんでした。');
+ return parts.concat(durationTable[ticks]);
+}
+
+function distribute(notes,bpm,players,grid,boundaries=null) {
   const voices=players.flatMap((p,player)=>Array.from({length:p.polyphony},(_,index)=>({
     player,index,low:p.low??28,high:p.high??101,volume:p.volume??12,events:[]
   })));
   const groups=new Map();
   for(const n of notes) {
     if(!Number.isFinite(n.start)||!Number.isFinite(n.duration)||!Number.isFinite(n.pitch)||n.duration<=0) continue;
-    const start=Math.max(0,Math.round(n.start*bpm*Q/60/grid)*grid);
-    const end=Math.max(start+grid,Math.round((n.start+n.duration)*bpm*Q/60/grid)*grid);
+    const rawStart=Math.max(0,n.start*bpm*Q/60), rawEnd=Math.max(0,(n.start+n.duration)*bpm*Q/60);
+    const start=boundaries ? boundaries.get(boundaryKey(rawStart)) : Math.round(rawStart/grid)*grid;
+    const end=boundaries ? boundaries.get(boundaryKey(rawEnd)) : Math.max(start+grid,Math.round(rawEnd/grid)*grid);
     if(!groups.has(start)) groups.set(start,new Map());
     const pitch=Math.round(n.pitch), group=groups.get(start);
     const note={start,end,pitch,velocity:n.velocity??.7,track:n.track};
@@ -122,9 +174,9 @@ function encode(v,start,end,bpm,grid) {
   const tokens=[]; let cursor=start,octave=null;
   function emit(symbol,ticks) {
     let tied=false;
-    for(const [size,len] of lengths) if(size%grid===0) while(ticks>=size) {
+    for(const len of durationParts(ticks)) {
       tokens.push([symbol,len,tied && symbol!=='R']);
-      tied=true; ticks-=size;
+      tied=true;
     }
   }
   for(let i=firstOverlap(v.events,start);i<v.events.length;i++) {
@@ -196,7 +248,8 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6) {
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
   const grid=chooseGrid(notes,sourceBpm);
-  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid);
+  const boundaries=mixedBoundaries(notes,sourceBpm);
+  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries);
   const total=Math.max(0,...voices.map(voice=>voice.events.at(-1)?.end||0));
   return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm),grid):'',outOfRange:voices[index]?.events.some(note=>note.pitch<28 || note.pitch>101)??false}));
 }

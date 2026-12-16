@@ -1,0 +1,158 @@
+[
+  {
+    "file": "single.wav",
+    "method": "ai",
+    "elapsed": 0.78,
+    "seconds": 4.63,
+    "reference": 8,
+    "detected": 15,
+    "matched": 8,
+    "precision": 0.533,
+    "recall": 1.0,
+    "f1": 0.696,
+    "onset_median_ms": 18.4,
+    "duration_median_ms": 261.5,
+    "offset_recall": 0.0,
+    "role_recall": {
+      "melody": 1.0
+    }
+  },
+  {
+    "file": "single.wav",
+    "method": "spectral",
+    "elapsed": 0.08,
+    "seconds": 4.63,
+    "reference": 8,
+    "detected": 15,
+    "matched": 6,
+    "precision": 0.4,
+    "recall": 0.75,
+    "f1": 0.522,
+    "onset_median_ms": 30.0,
+    "duration_median_ms": 200.0,
+    "offset_recall": 0.0,
+    "role_recall": {
+      "melody": 0.75
+    }
+  },
+  {
+    "file": "chords.wav",
+    "method": "ai",
+    "elapsed": 0.47,
+    "seconds": 3.75,
+    "reference": 12,
+    "detected": 17,
+    "matched": 12,
+    "precision": 0.706,
+    "recall": 1.0,
+    "f1": 0.828,
+    "onset_median_ms": 12.0,
+    "duration_median_ms": 185.8,
+    "offset_recall": 0.0,
+    "role_recall": {
+      "bass": 1.0,
+      "harmony": 1.0,
+      "melody": 1.0
+    }
+  },
+  {
+    "file": "chords.wav",
+    "method": "spectral",
+    "elapsed": 0.09,
+    "seconds": 3.75,
+    "reference": 12,
+    "detected": 32,
+    "matched": 8,
+    "precision": 0.25,
+    "recall": 0.667,
+    "f1": 0.364,
+    "onset_median_ms": 30.0,
+    "duration_median_ms": 220.0,
+    "offset_recall": 0.0,
+    "role_recall": {
+      "bass": 0.75,
+      "harmony": 0.75,
+      "melody": 0.5
+    }
+  },
+  {
+    "file": "piano.wav",
+    "method": "ai",
+    "elapsed": 0.94,
+    "seconds": 8.68,
+    "reference": 40,
+    "detected": 54,
+    "matched": 38,
+    "precision": 0.704,
+    "recall": 0.95,
+    "f1": 0.809,
+    "onset_median_ms": 27.2,
+    "duration_median_ms": 115.9,
+    "offset_recall": 0.15,
+    "role_recall": {
+      "accompaniment": 1.0,
+      "bass": 0.75,
+      "melody": 1.0
+    }
+  },
+  {
+    "file": "piano.wav",
+    "method": "spectral",
+    "elapsed": 0.15,
+    "seconds": 8.68,
+    "reference": 40,
+    "detected": 53,
+    "matched": 35,
+    "precision": 0.66,
+    "recall": 0.875,
+    "f1": 0.753,
+    "onset_median_ms": 30.0,
+    "duration_median_ms": 150.0,
+    "offset_recall": 0.125,
+    "role_recall": {
+      "accompaniment": 0.812,
+      "bass": 1.0,
+      "melody": 0.875
+    }
+  },
+  {
+    "file": "ensemble.mp3",
+    "method": "ai",
+    "elapsed": 0.95,
+    "seconds": 8.68,
+    "reference": 40,
+    "detected": 45,
+    "matched": 37,
+    "precision": 0.822,
+    "recall": 0.925,
+    "f1": 0.871,
+    "onset_median_ms": 18.3,
+    "duration_median_ms": 84.0,
+    "offset_recall": 0.45,
+    "role_recall": {
+      "accompaniment": 0.875,
+      "bass": 0.875,
+      "melody": 1.0
+    }
+  },
+  {
+    "file": "ensemble.mp3",
+    "method": "spectral",
+    "elapsed": 0.17,
+    "seconds": 8.68,
+    "reference": 40,
+    "detected": 73,
+    "matched": 33,
+    "precision": 0.452,
+    "recall": 0.825,
+    "f1": 0.584,
+    "onset_median_ms": 30.0,
+    "duration_median_ms": 110.0,
+    "offset_recall": 0.2,
+    "role_recall": {
+      "accompaniment": 0.625,
+      "bass": 1.0,
+      "melody": 0.938
+    }
+  }
+]
