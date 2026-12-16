@@ -3,6 +3,7 @@ import {analyzeSamples} from './engine.js';
 import {arrangeScore,estimateBpm,parseMML} from './arrange.js';
 import {WorkletSynthesizer} from 'spessasynth_lib';
 import {createFallbackSynth} from './fallback-synth.js';
+import {remainingText} from './progress-time.js';
 window.analyzeSamples=analyzeSamples;
 const el=id=>document.getElementById(id);
 const status=message=>{el('status').textContent=message;const preview=el('preview-status');if(preview)preview.textContent=message};
@@ -153,16 +154,17 @@ async function convert(){
  }catch{throw Error(f.name+' を採譜用に準備できません。ほかのアプリを閉じるか、短い音源でお試しください。')}
  audio=null;
  status(f.name+' を採譜中…');
- const report=v=>{el('progress').value=(i+v)/files.length;status(v===0&&el('method').value==='ai'?f.name+' のAIモデルを準備中…':f.name+' を採譜中　'+Math.round(v*100)+'%')};
+ let analysisStarted;
+ const report=v=>{if(!Number.isFinite(v))return;analysisStarted??=performance.now();el('progress').value=v;const eta=remainingText(v,1,(performance.now()-analysisStarted)/1000);status(v===0&&el('method').value==='ai'?f.name+' のAIモデルを準備中…':f.name+' を採譜中　'+Math.round(v*100)+'%（'+eta+'）')};
  let found;
  if(el('method').value==='dettato'){
   status('dettatoのモデルを準備中…初回は約80MBを読み込みます。端末によっては採譜に長時間かかります。');
   found=await new Promise((resolve,reject)=>{
-   let worker,done=false;
+   let worker,done=false,downloadStarted;
    const finish=(error,notes)=>{if(done)return;done=true;worker?.terminate();error?reject(error):resolve(notes)};
    try{
-    worker=new Worker('./dettato/js/worker.js?v=20261216-mobile1',{type:'module'});
-    worker.onmessage=event=>{const result=event.data;if(result.error)finish(Error(result.error+(result.detail?' 詳細: '+result.detail:'')));else if(result.notes)finish(null,result.notes);else if(result.stage)status(result.stage);else if(Number.isFinite(result.progress))report(result.progress)};
+    worker=new Worker('./dettato/js/worker.js?v=20261216-progress1',{type:'module'});
+    worker.onmessage=event=>{const result=event.data;if(result.error)finish(Error(result.error+(result.detail?' 詳細: '+result.detail:'')));else if(result.notes)finish(null,result.notes);else if(result.download){const {loaded,total}=result.download;downloadStarted??=performance.now();if(total>0)el('progress').value=Math.min(1,loaded/total);else el('progress').removeAttribute('value');status('AIモデルを読み込み中　'+(total>0?Math.round(loaded/total*100)+'%（'+remainingText(loaded,total,(performance.now()-downloadStarted)/1000)+'）':'残り時間を計算できません'))}else if(result.stage){el('progress').removeAttribute('value');status(result.stage)}else if(Number.isFinite(result.progress))report(result.progress)};
     worker.onerror=event=>finish(Error('精密採譜プログラムを開始できませんでした。通信状態またはブラウザの対応状況を確認してください。'+(event.message?' 詳細: '+event.message:'')));
     worker.onmessageerror=()=>finish(Error('精密採譜の結果を受け取れませんでした。ページを開き直して再度お試しください。'));
     worker.postMessage(mono.buffer,[mono.buffer]);
@@ -177,7 +179,6 @@ async function choose(list){stop();voiceInstruments.clear();voiceVolumes.clear()
 el('files').onchange=()=>{const selected=[...el('files').files];el('files').value='';if(selected.length)choose(selected).catch(e=>status(e.message))};
 el('rebuild').onclick=()=>convert().catch(e=>status(e.message));el('stop').onclick=()=>{stop();status('試聴を停止しました。')};
 el('play').onclick=()=>{const events=[];for(const v of voices)for(const n of parseMML(v.mml))events.push({...n,voiceKey:voiceKey(0,v.index)});play(events).catch(e=>status(e.message))};
-el('mid').onclick=()=>{const midi=new Midi();midi.header.setTempo(sourceBpm);const tracks=new Map();for(const n of notes){if(!tracks.has(n.track))tracks.set(n.track,midi.addTrack());tracks.get(n.track).addNote({midi:n.pitch,time:n.start,duration:n.duration,velocity:n.velocity})}save(midi.toArray(),'audio/midi','erinn-transcription.mid')};
 
 const bootstrap=window.__erinnBootstrap;
 if(bootstrap){bootstrap.ready=true;el('retry-app').hidden=true;const pending=bootstrap.files;bootstrap.files=null;if(pending&&pending.length)choose(pending).catch(e=>status(e.message));else status('音源を選んでください。')}

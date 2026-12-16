@@ -2,12 +2,13 @@
 import {loadHCQT,SR,HOP} from './hcqt.js?v=20261216-mobile1';
 import {notesFromMaps} from './decode.js';
 import {fillAudioWindow} from './windows.js';
+import {downloadModel} from './download.js';
 // 50% overlap reduces repeated inference; evaluated against 75% on paired
 // synthetic ensemble and vocal examples. This remains an experimental mode.
 const W=SR*8, STEP=W/2, PAD=W/2, FW=400, KEYS=88;
 const HEADS=['onset','frame','offset','onset2','frame2','offset2'];
 let loaded;
-async function setup(report){
+async function setup(report,download){
  const root=new URL('../',import.meta.url);
  let ort,front,session;
  report('採譜プログラムを準備中…');
@@ -16,13 +17,16 @@ async function setup(report){
  ort.env.wasm.numThreads=globalThis.crossOriginIsolated?Math.min(4,navigator.hardwareConcurrency||1):1;
  report('採譜に必要なデータを読み込み中…');
  try{front=await loadHCQT(new URL('model',root).href);}catch(error){throw new Error('採譜データを読み込めませんでした。通信状態を確認してください。',{cause:error})}
- report('AIモデルを読み込み・準備中…大きなデータのため時間がかかります。');
- try{session=await ort.InferenceSession.create(new URL('model/model-gru.onnx',root).href,{executionProviders:['wasm'],graphOptimizationLevel:'all'});}catch(error){throw new Error('AIモデルを準備できませんでした。通信状態や端末の空きメモリを確認してください。',{cause:error})}
+ let model;
+ report('AIモデルを読み込み中…');
+ try{model=await downloadModel(new URL('model/model-gru.onnx',root).href,download);}catch(error){throw new Error('AIモデルを読み込めませんでした。通信状態を確認してください。',{cause:error})}
+ report('AIモデルを準備中…残り時間は計算できません。');
+ try{session=await ort.InferenceSession.create(model,{executionProviders:['wasm'],graphOptimizationLevel:'all'});}catch(error){throw new Error('AIモデルを準備できませんでした。端末の空きメモリを確認してください。',{cause:error})}
  return {ort,front,session};
 }
-export async function transcribe(samples,progress=()=>{},report=()=>{}){
+export async function transcribe(samples,progress=()=>{},report=()=>{},download=()=>{}){
  if(!(samples instanceof Float32Array)||!samples.length)throw Error('音声データが空です。');
- if(!loaded)loaded=setup(report).catch(e=>{loaded=null;throw e});
+ if(!loaded)loaded=setup(report,download).catch(e=>{loaded=null;throw e});
  const {ort,front,session}=await loaded;
  const n=samples.length,T=Math.ceil(n/SR/.02);
  const maps=new Float32Array(6*T*KEYS),weights=new Float32Array(T);
