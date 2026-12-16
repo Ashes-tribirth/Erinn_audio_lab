@@ -1,35 +1,43 @@
 // Adapted from wesleiwpa/dettato-web, Apache-2.0. See ../NOTICE and ../LICENSE.
-import {loadHCQT,SR,HOP} from './hcqt.js';
+import {loadHCQT,SR,HOP} from './hcqt.js?v=20261216-mobile1';
 import {notesFromMaps} from './decode.js';
-// Experimental: 50% overlap was compared with 75% on two paired examples.
+import {fillAudioWindow} from './windows.js';
+// 50% overlap reduces repeated inference; evaluated against 75% on paired
+// synthetic ensemble and vocal examples. This remains an experimental mode.
 const W=SR*8, STEP=W/2, PAD=W/2, FW=400, KEYS=88;
 const HEADS=['onset','frame','offset','onset2','frame2','offset2'];
 let loaded;
-async function setup(){
+async function setup(report){
  const root=new URL('../',import.meta.url);
- const ort=await import('../vendor/ort-1.23/ort.wasm.min.mjs');
+ let ort,front,session;
+ report('採譜プログラムを準備中…');
+ try{ort=await import('../vendor/ort-1.23/ort.wasm.min.mjs');}catch(error){throw new Error('採譜プログラムを読み込めませんでした。通信状態を確認してください。',{cause:error})}
  ort.env.wasm.wasmPaths=new URL('../vendor/ort-1.23/',import.meta.url).href;
  ort.env.wasm.numThreads=globalThis.crossOriginIsolated?Math.min(4,navigator.hardwareConcurrency||1):1;
- const front=await loadHCQT(new URL('model',root).href);
- const session=await ort.InferenceSession.create(new URL('model/model-gru.onnx',root).href,{executionProviders:['wasm'],graphOptimizationLevel:'all'});
+ report('採譜に必要なデータを読み込み中…');
+ try{front=await loadHCQT(new URL('model',root).href);}catch(error){throw new Error('採譜データを読み込めませんでした。通信状態を確認してください。',{cause:error})}
+ report('AIモデルを読み込み・準備中…大きなデータのため時間がかかります。');
+ try{session=await ort.InferenceSession.create(new URL('model/model-gru.onnx',root).href,{executionProviders:['wasm'],graphOptimizationLevel:'all'});}catch(error){throw new Error('AIモデルを準備できませんでした。通信状態や端末の空きメモリを確認してください。',{cause:error})}
  return {ort,front,session};
 }
-export async function transcribe(samples,progress=()=>{}){
+export async function transcribe(samples,progress=()=>{},report=()=>{}){
  if(!(samples instanceof Float32Array)||!samples.length)throw Error('音声データが空です。');
- if(!loaded)loaded=setup().catch(e=>{loaded=null;throw e});
+ if(!loaded)loaded=setup(report).catch(e=>{loaded=null;throw e});
  const {ort,front,session}=await loaded;
  const n=samples.length,T=Math.ceil(n/SR/.02);
  const maps=new Float32Array(6*T*KEYS),weights=new Float32Array(T);
- const audio=new Float32Array(PAD+n+PAD+W);audio.set(samples,PAD);
+ const audioWindow=new Float32Array(W);
  const starts=[];for(let s=0;s<=n+PAD;s+=STEP)starts.push(s);
  const hann=Float32Array.from({length:FW},(_,i)=>.5-.5*Math.cos(2*Math.PI*(i+1)/(FW+1)));
  for(let i=0;i<starts.length;i++){
-  const start=starts[i],features=front.hcqt.compute(audio.subarray(start,start+W));
+  const start=starts[i],features=front.hcqt.compute(fillAudioWindow(audioWindow,samples,start,PAD));
   const globalStart=Math.round(start/(SR*.02))-PAD/SR/.02;
   const a=Math.max(0,globalStart),b=Math.min(T,globalStart+FW);
   if(b<=a)continue;
   const input=new ort.Tensor('float32',features,[1,front.meta.n_channels,Math.floor(W/HOP),front.meta.n_bins]);
-  const output=await session.run({hcqt:input});const values=output.logits.data;
+  let output;
+  try{output=await session.run({hcqt:input});}catch(error){throw new Error('AIによる音の解析中に失敗しました。端末の空きメモリや通信状態を確認してください。',{cause:error})}
+  const values=output.logits.data;
   for(let f=a;f<b;f++){
    const index=f-globalStart,weight=hann[index];
    for(let j=0;j<6;j++){

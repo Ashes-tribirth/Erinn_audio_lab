@@ -143,15 +143,31 @@ async function convert(){
  if(/\.midi?$/i.test(f.name)){let m;try{m=new Midi(data)}catch{throw Error('MIDIを読み込めません。標準MIDI形式で保存し直してください。')}midiTempo??=m.header.tempos[0]?.bpm;
  m.tracks.forEach((tr,j)=>{if(tr.channel!==9)for(const n of tr.notes)pending.push({pitch:n.midi,start:n.time,duration:n.duration,velocity:n.velocity,track:i+':'+j+':'+(tr.name||'')})});continue}
  status(f.name+' の音声を開いています…');
- let audio;try{const decoder=new OfflineAudioContext(1,1,22050);audio=await decoder.decodeAudioData(data)}catch{throw Error(f.name+' を再生できません。MP3またはPCM WAVで書き出し直してください。')}
+ const sampleRate=el('method').value==='dettato'?16000:22050;
+ let audio;try{const decoder=new OfflineAudioContext(1,1,sampleRate);audio=await decoder.decodeAudioData(data)}catch{throw Error(f.name+' を再生できません。MP3またはPCM WAVで書き出し直してください。')}
+ data=null;
  status(f.name+' の音声を採譜用に準備しています…');
- const sampleRate=el('method').value==='dettato'?16000:22050;const offline=new OfflineAudioContext(1,Math.ceil(audio.duration*sampleRate),sampleRate);const src=offline.createBufferSource();src.buffer=audio;src.connect(offline.destination);src.start();let mono;try{mono=(await offline.startRendering()).getChannelData(0)}catch{throw Error(f.name+' を採譜用に準備できません。ほかのアプリを閉じるか、短い音源でお試しください。')}
+ let mono;try{
+  if(audio.numberOfChannels===1)mono=Float32Array.from(audio.getChannelData(0));
+  else{const offline=new OfflineAudioContext(1,Math.ceil(audio.duration*sampleRate),sampleRate),src=offline.createBufferSource();src.buffer=audio;src.connect(offline.destination);src.start();mono=(await offline.startRendering()).getChannelData(0);}
+ }catch{throw Error(f.name+' を採譜用に準備できません。ほかのアプリを閉じるか、短い音源でお試しください。')}
+ audio=null;
  status(f.name+' を採譜中…');
  const report=v=>{el('progress').value=(i+v)/files.length;status(v===0&&el('method').value==='ai'?f.name+' のAIモデルを準備中…':f.name+' を採譜中　'+Math.round(v*100)+'%')};
  let found;
  if(el('method').value==='dettato'){
   status('dettatoのモデルを準備中…初回は約80MBを読み込みます。端末によっては採譜に長時間かかります。');
-  try{found=await new Promise((resolve,reject)=>{const worker=new Worker('./dettato/js/worker.js?v=20261216-fast1',{type:'module'});worker.onmessage=event=>{if(event.data.error){worker.terminate();reject(Error(event.data.error))}else if(event.data.notes){worker.terminate();resolve(event.data.notes)}else report(event.data.progress)};worker.onerror=error=>{worker.terminate();reject(error)};worker.postMessage(mono.buffer,[mono.buffer]);})}catch(error){throw Error('dettatoでの採譜に失敗しました。ページを開き直すか、標準のAI採譜をお試しください。')}
+  found=await new Promise((resolve,reject)=>{
+   let worker,done=false;
+   const finish=(error,notes)=>{if(done)return;done=true;worker?.terminate();error?reject(error):resolve(notes)};
+   try{
+    worker=new Worker('./dettato/js/worker.js?v=20261216-mobile1',{type:'module'});
+    worker.onmessage=event=>{const result=event.data;if(result.error)finish(Error(result.error+(result.detail?' 詳細: '+result.detail:'')));else if(result.notes)finish(null,result.notes);else if(result.stage)status(result.stage);else if(Number.isFinite(result.progress))report(result.progress)};
+    worker.onerror=event=>finish(Error('精密採譜プログラムを開始できませんでした。通信状態またはブラウザの対応状況を確認してください。'+(event.message?' 詳細: '+event.message:'')));
+    worker.onmessageerror=()=>finish(Error('精密採譜の結果を受け取れませんでした。ページを開き直して再度お試しください。'));
+    worker.postMessage(mono.buffer,[mono.buffer]);
+   }catch(error){finish(Error('精密採譜プログラムを開始できませんでした。'+(error.message||'')))}
+  });
  }else found=await analyzeSamples(mono,+el('sense').value/100,report,el('method').value);
  for(const n of found)pending.push({...n,track:f.name});
  }if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');notes=pending;sourceKey=key;sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));render();

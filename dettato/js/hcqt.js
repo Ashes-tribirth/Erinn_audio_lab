@@ -170,8 +170,13 @@ export class HCQT {
 
 /** Load the front-end constants (frontend.json + the .bin files) from a directory. */
 export async function loadHCQT(dir = "model") {
-  const meta = await (await fetch(`${dir}/frontend.json`)).json();
-  const bin = async (f) => new Float32Array(await (await fetch(`${dir}/${f}`)).arrayBuffer());
+  async function get(file){
+    const response=await fetch(`${dir}/${file}`);
+    if(!response.ok)throw Error(`${file}: HTTP ${response.status}`);
+    return response;
+  }
+  const meta = await (await get('frontend.json')).json();
+  const bin = async (f) => new Float32Array(await (await get(f)).arrayBuffer());
   const fb = await bin(meta.fb.file);
   const fbX = [], winX = [];
   for (const m of meta.fb_x) fbX.push(await bin(m.file));

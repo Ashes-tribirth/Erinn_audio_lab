@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node tests/arrange.mjs && node tests/timing-precision.mjs && node tests/triplet-timing.mjs && node tests/mixed-timing.mjs && node tests/midi-tempo-timing.mjs && node tests/score-basics.mjs && node tests/lossless-optimization.mjs && node tests/held-note.mjs && node tests/voice-preservation.mjs",
+    "test": "node tests/arrange.mjs && node tests/timing-precision.mjs && node tests/triplet-timing.mjs && node tests/mixed-timing.mjs && node tests/midi-tempo-timing.mjs && node tests/score-basics.mjs && node tests/lossless-optimization.mjs && node tests/held-note.mjs && node tests/voice-preservation.mjs && node tests/dettato-windows.mjs && node tests/dettato-fetch-errors.mjs",
     "build": "node build.mjs"
   },
   "keywords": [],
