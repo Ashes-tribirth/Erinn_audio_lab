@@ -9,3 +9,17 @@
 - 音源は合成した単音・和音・ピアノ・複数楽器で、実曲全般の精度を示すものではない。ボーカル、iPhone実機、実ゲーム、長時間の音源全体、先行サービスとの同一曲比較はこの測定に含まれていない。
 - 今回の4音源で標準AI方式の音長の誤差中央値は84〜261.5ms。音長の採譜は未解決。
 - 参考: MabiIccoのモバイル向け出力 https://blog.fourthline.jp/mabiicco-v1-5-7/ 、音価の組み合わせ表 https://github.com/fourthline/mmlTools/blob/master/src/jp/fourthline/mmlTools/core/MMLTickTable.java 。コードのコピーは行っていない。
+
+## 公式デコーダーと感度の比較（追加）
+
+合成した4音源を、同じBasic Pitchモデルで現行の音符化処理とSpotify公式TypeScriptの `outputToNotesPoly`（公式READMEの例と同じ0.25/0.25/5）に通した。測定結果は `benchmark-official-2026-12.json`。公式実装はWASMでは初期化エラーが出たためCPUで測定し、現行処理はWASMで実行した。このため処理時間の比較は同条件ではない。
+
+公式処理は4音源で開始誤差中央値が約4〜8ms（現行約12〜27ms）だった一方、検出音数は21〜118音（現行15〜54音）で余分な音が多く、音長の誤差中央値は曲によって良化・悪化した。そのため置き換えていない。
+
+現行処理の感度30・50・70を同じ4音源で比較した結果は `benchmark-sensitivity-30.json`、`benchmark-basic-2026-12.json`、`benchmark-sensitivity-70.json`。感度30のF1は0.762/0.889/0.909/0.878、感度50は0.696/0.828/0.809/0.871、感度70は0.571/0.750/0.690/0.694。ただし合成音源4件のみで歌声入り実曲を含まないため、初期設定の変更を正当化できず、現状維持とした。
+
+再現: `npm run build` の後、`npx esbuild tests/official-transcription.js --bundle --format=iife --platform=browser --outfile=dist/official-test.js` を実行し、`dist/official-test.html` にスクリプトを読み込むHTMLを置く。`tests/fixtures.py .qa-results/official-fixtures` で音源を生成し、ChromiumとPythonの依存関係を用意して `python tests/compare-official.py` を実行する。実声データのZIPが手元では無効だったため、この比較には含めていない。
+
+## 長時間音源
+
+合成音源を繰り返した約184.68秒のWAVを標準AIで採譜した。全体の評価は `benchmark-long-2026-12.json`、0〜60秒、60〜120秒、120〜185秒の区間別評価は `benchmark-long-segments-2026-12.json`。開始時刻の誤差中央値は各区間15.3ms、14.4ms、14.6ms。いずれも音高と開始位置で対応づけられた音だけを対象とする。長い実曲や、対応できなかった音について、ずれがないと保証する結果ではない。CPU負荷や端末により処理時間は変わる。

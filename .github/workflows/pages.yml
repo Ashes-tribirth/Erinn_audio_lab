@@ -19,6 +19,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      - run: npm test
       - run: sh dettato/download-assets.sh
       - run: sh soundfont/download.sh
       - run: npm run build
