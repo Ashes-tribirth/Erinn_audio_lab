@@ -1,4 +1,4 @@
-import {transcribe} from './engine.js?v=20261216-progress2';
+import {transcribe} from './engine.js?v=20261216-progress3';
 self.onmessage=async event=>{
  try{
   const notes=await transcribe(new Float32Array(event.data),value=>self.postMessage({progress:value}),stage=>self.postMessage({stage}),(loaded,total)=>self.postMessage({download:{loaded,total}}));

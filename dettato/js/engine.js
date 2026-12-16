@@ -29,6 +29,7 @@ export async function transcribe(samples,progress=()=>{},report=()=>{},download=
  if(!(samples instanceof Float32Array)||!samples.length)throw Error('音声データが空です。');
  if(!loaded)loaded=setup(report,download).catch(e=>{loaded=null;throw e});
  const {ort,front,session}=await loaded;
+ report('音の解析を開始します…');
  const n=samples.length,T=Math.ceil(n/SR/.02);
  const maps=new Float32Array(6*T*KEYS),weights=new Float32Array(T);
  const audioWindow=new Float32Array(W);
