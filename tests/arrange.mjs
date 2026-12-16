@@ -26,9 +26,9 @@ const recovered=[];
 for(const s of sections) {
   for(const v of s.voices) {
     assert.ok(v.mml.length<=80);
-    recovered.push(...parseMML(v.mml).map(n=>({...n,start:n.start+s.startTick/32})));
+    recovered.push(...parseMML(v.mml).map(n=>({...n,start:n.start+s.startTick/96})));
     const marker=parseMML(v.mml+'O4C').at(-1);
-    assert.equal(marker.start,(s.endTick-s.startTick)/32);
+    assert.equal(marker.start,(s.endTick-s.startTick)/96);
   }
 }
 assert.equal(recovered.length,pulses.length);

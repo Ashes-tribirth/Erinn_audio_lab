@@ -1,7 +1,7 @@
-// A quarter is sixteen ticks, giving a 64th-note grid shared by every voice.
-const Q = 16;
+// Common timebase supports both 64th notes and 48th-note triplets.
+const Q = 48;
 const names = ['C','C+','D','D+','E','F','F+','G','G+','A','A+','B'];
-const lengths = [[96,'1.'],[64,'1'],[48,'2.'],[32,'2'],[24,'4.'],[16,'4'],[12,'8.'],[8,'8'],[6,'16.'],[4,'16'],[3,'32.'],[2,'32'],[1,'64']];
+const lengths = [[288,'1.'],[192,'1'],[144,'2.'],[96,'2'],[72,'4.'],[64,'3'],[48,'4'],[36,'8.'],[32,'6'],[24,'8'],[18,'16.'],[16,'12'],[12,'16'],[9,'32.'],[8,'24'],[6,'32'],[4,'48'],[3,'64']];
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
 
 export function estimateBpm(notes) {
@@ -28,15 +28,28 @@ export function estimateBpm(notes) {
   return best;
 }
 
-function distribute(notes,bpm,players) {
+function chooseGrid(notes,bpm) {
+  let regular=0, triplet=0;
+  for (const n of notes) {
+    if (!Number.isFinite(n.start) || !Number.isFinite(n.duration) || n.duration<=0) continue;
+    for(const seconds of [n.start,n.start+n.duration]) {
+      const position=seconds*bpm*Q/60;
+      regular+=Math.abs(position-Math.round(position/3)*3);
+      triplet+=Math.abs(position-Math.round(position/4)*4);
+    }
+  }
+  return triplet+1e-8<regular ? 4 : 3;
+}
+
+function distribute(notes,bpm,players,grid) {
   const voices=players.flatMap((p,player)=>Array.from({length:p.polyphony},(_,index)=>({
     player,index,low:p.low??28,high:p.high??101,volume:p.volume??12,events:[]
   })));
   const groups=new Map();
   for(const n of notes) {
     if(!Number.isFinite(n.start)||!Number.isFinite(n.duration)||!Number.isFinite(n.pitch)||n.duration<=0) continue;
-    const start=Math.max(0,Math.round(n.start*bpm*Q/60));
-    const end=Math.max(start+1,Math.round((n.start+n.duration)*bpm*Q/60));
+    const start=Math.max(0,Math.round(n.start*bpm*Q/60/grid)*grid);
+    const end=Math.max(start+grid,Math.round((n.start+n.duration)*bpm*Q/60/grid)*grid);
     if(!groups.has(start)) groups.set(start,new Map());
     const pitch=Math.round(n.pitch), group=groups.get(start);
     const note={start,end,pitch,velocity:n.velocity??.7,track:n.track};
@@ -105,11 +118,11 @@ function firstOverlap(events,start) {
   return lo;
 }
 
-function encode(v,start,end,bpm) {
+function encode(v,start,end,bpm,grid) {
   const tokens=[]; let cursor=start,octave=null;
   function emit(symbol,ticks) {
     let tied=false;
-    for(const [size,len] of lengths) while(ticks>=size) {
+    for(const [size,len] of lengths) if(size%grid===0) while(ticks>=size) {
       tokens.push([symbol,len,tied && symbol!=='R']);
       tied=true; ticks-=size;
     }
@@ -145,12 +158,13 @@ export function arrange(notes,sourceBpm,players,limit=2400,playBpm=sourceBpm) {
   if(!Number.isFinite(sourceBpm)||sourceBpm<=0 || !Number.isFinite(playBpm)||playBpm<1) throw Error('テンポを正の数で指定してください。');
   if(!players.length || players.some(p=>!Number.isInteger(p.polyphony)||p.polyphony<1||p.polyphony>6)) throw Error('各奏者の声部数を1〜6にしてください。');
   if(!Number.isFinite(limit)||limit<18) throw Error('文字数の上限が小さすぎます。');
-  const voices=distribute(notes,sourceBpm,players);
+  const grid=chooseGrid(notes,sourceBpm);
+  const voices=distribute(notes,sourceBpm,players,grid);
   const total=Math.max(0,...voices.map(v=>v.events.at(-1)?.end||0));
   const sections=[];
-  const render=(start,end)=>voices.map(v=>({player:v.player,index:v.index,mml:encode(v,start,end,Math.round(playBpm))}));
+  const render=(start,end)=>voices.map(v=>({player:v.player,index:v.index,mml:encode(v,start,end,Math.round(playBpm),grid)}));
   for(let start=0;start<total;) {
-    let length=Math.min(32*32,total-start);
+    let length=Math.min(grid*256,total-start);
     let good=0,bad=total-start+1,result;
     // Grow locally so long scores do not repeatedly render the whole suffix.
     while(length>good && length<bad) {
@@ -160,14 +174,15 @@ export function arrange(notes,sourceBpm,players,limit=2400,playBpm=sourceBpm) {
       } else {bad=length; break;}
     }
     while(bad-good>1) {
-      const mid=Math.floor((good+bad)/2),attempt=render(start,start+mid);
+      const mid=Math.floor((good+bad)/2/grid)*grid,attempt=render(start,start+mid);
+      if(mid<=good) break;
       if(attempt.every(v=>v.mml.length<=limit)) {good=mid; result=attempt;} else bad=mid;
     }
     if(!good) throw Error('文字数の上限を増やしてください。');
-    if(start+good<total && good>=32) {
-      good-=good%32; result=render(start,start+good);
+    if(start+good<total && good>=grid*4) {
+      good-=good%(grid*4); result=render(start,start+good);
       // Compression lengths can vary at a shortened last note.
-      while(result.some(v=>v.mml.length>limit) && good>1) result=render(start,start+--good);
+      while(result.some(v=>v.mml.length>limit) && good>1) result=render(start,start+(good-=grid));
     }
     sections.push({voices:result,startTick:start,endTick:start+good});
     start+=good;
@@ -180,9 +195,10 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6) {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
-  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}]);
+  const grid=chooseGrid(notes,sourceBpm);
+  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid);
   const total=Math.max(0,...voices.map(voice=>voice.events.at(-1)?.end||0));
-  return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm)):'',outOfRange:voices[index]?.events.some(note=>note.pitch<28 || note.pitch>101)??false}));
+  return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm),grid):'',outOfRange:voices[index]?.events.some(note=>note.pitch<28 || note.pitch>101)??false}));
 }
 
 export function parseMML(mml) {
