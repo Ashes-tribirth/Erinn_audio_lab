@@ -33,9 +33,9 @@ function getModel() {
 
 // Stateful note decoder. A held pitch survives across inference windows.
 // New local onset peaks can rearticulate a pitch without an intervening rest.
-function noteDecoder(sensitivity, out) {
+export function noteDecoder(sensitivity, out) {
   const voices = Array.from({length:PITCH_COUNT}, () => ({
-    start:null, last:0, peak:0, prev:0, before:0
+    start:null, last:0, peak:0, prev:0, before:0, attackPeak:0
   }));
   const sustain = .41 - .26*sensitivity;
   const attack = .63 - .29*sensitivity;
@@ -45,19 +45,24 @@ function noteDecoder(sensitivity, out) {
     }
     v.start = null;
     v.peak = 0;
+    v.attackPeak = 0;
   }
   return {
     frame(time, frames, onsets, offset) {
       for (let pitch=0; pitch<PITCH_COUNT; pitch++) {
         const v=voices[pitch], energy=frames[offset+pitch], onset=onsets[offset+pitch];
         const peak = v.prev > attack && v.prev >= v.before && v.prev > onset;
-        if (v.start !== null && peak && time-v.start > .095 && energy >= sustain) {
+        // Vibrato can produce weaker, periodic false onset peaks on a held note.
+        // Require a new attack to be comparable to the original attack, while
+        // still allowing true repeated notes when the pitch never drops out.
+        if (v.start !== null && peak && v.prev >= v.attackPeak*.75 && time-v.start > .095 && energy >= sustain) {
           finish(v,pitch,Math.max(v.start,time-.012));
         }
         if (energy >= sustain) {
           if (v.start === null && (peak || onset >= attack || energy > sustain+.09)) {
             v.start = Math.max(0,time-(peak ? .012 : 0));
           }
+          if(v.start !== null && time-v.start <= .080) v.attackPeak=Math.max(v.attackPeak,onset,v.prev);
           v.last=time; v.peak=Math.max(v.peak,energy);
         } else if (v.start !== null && time-v.last > .046) {
           finish(v,pitch,v.last+.012);
