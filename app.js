@@ -4,7 +4,7 @@ import {arrangeScore,estimateBpm,parseMML} from './arrange.js';
 import {WorkletSynthesizer} from 'spessasynth_lib';
 window.analyzeSamples=analyzeSamples;
 const el=id=>document.getElementById(id);
-const status=message=>el('status').textContent=message;
+const status=message=>{el('status').textContent=message;const preview=el('preview-status');if(preview)preview.textContent=message};
 const previewInstruments=['リュート','マンドリン','ピアノ','フルート','バイオリン','シャリュモー','シロフォン','バスドラム'];
 const programs={'リュート':24,'マンドリン':25,'ピアノ':0,'フルート':73,'バイオリン':40,'シャリュモー':71,'シロフォン':13,'バスドラム':0};
 const voiceInstruments=new Map(),activeNotes=new Map();
@@ -24,6 +24,7 @@ let ctx,synth,synthPromise,files=[],notes=[],voices=[],sourceBpm=120,playBpm=120
 async function prepareSynth(){
  if(synth)return synth;
  if(!synthPromise)synthPromise=(async()=>{
+  if(!ctx.audioWorklet)throw Error('このブラウザでは楽器音源を再生できません。Safariを最新版に更新してお試しください。');
   await ctx.audioWorklet.addModule('./soundfont/processor.js');
   const response=await fetch('./soundfont/TimGM6mb.sf2');
   if(!response.ok)throw Error('楽器音源を読み込めませんでした。通信を確認して再度お試しください。');
@@ -40,8 +41,11 @@ function stop(){playId++;if(synth)synth.stopAll(true);activeNotes.clear();}
 async function play(events){
  if(!events.length){status('このパートに音符がありません。');return;}
  stop();const id=playId;
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
  ctx ||= new (window.AudioContext||window.webkitAudioContext)();
- await ctx.resume();
+ status('音声の準備中…');
+ let timer;try{await Promise.race([ctx.resume(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('音声を開始できませんでした。消音設定と音量を確認し、もう一度お試しください。')),5000)})])}finally{clearTimeout(timer)}
+ if(ctx.state!=='running')throw Error('音声が停止中です。音量や他のアプリを確認し、もう一度お試しください。');
  status('楽器音源を読み込み中…');
  await prepareSynth();
  if(id!==playId)return;
@@ -59,7 +63,7 @@ async function play(events){
   if(cursor<timeline.length && start+timeline[cursor].time<now-.025){
    stop();status('端末の処理が追いつかず試聴を停止しました。他のアプリを閉じて、もう一度お試しください。');return;
   }
-  while(cursor<timeline.length && start+timeline[cursor].time<=now+.025){
+  while(cursor<timeline.length && start+timeline[cursor].time<=now+.3){
    const item=timeline[cursor++],event=item.event,key=event.voiceKey,channel=instrumentChannel(key);
    if(item.on){
     const name=voiceInstruments.get(key),pitch=midiPitch(name,event.pitch),velocity=Math.max(1,Math.min(127,Math.round(event.velocity*127)));
@@ -70,7 +74,7 @@ async function play(events){
     if(active){synth.noteOff(channel,active.playingPitch,{time:start+item.time});activeNotes.delete(key);}
    }
   }
-  if(cursor<timeline.length)setTimeout(tick,15);else status('試聴が終わりました。');
+  if(cursor<timeline.length)setTimeout(tick,15);else setTimeout(()=>{if(id===playId)status('試聴が終わりました。')},Math.max(0,(start+timeline.at(-1).time-ctx.currentTime)*1000));
  }
  tick();
 }
