@@ -19,3 +19,4 @@ for (const scope of ['@tensorflow','@tonejs','@spotify'])for(const dep of await 
  for(const name of await readdir(path))if(/^(license|notice)(\.|$)/i.test(name))await copyFile(path+'/'+name,'dist/licenses/'+dep+'-'+name);
 }
 await build({entryPoints:['app.js'],bundle:true,external:['./dettato/js/engine.js'],minify:true,outfile:'dist/app.js',legalComments:'eof'});
+await build({entryPoints:['rebalance-worker.js'],bundle:true,format:'iife',minify:true,outfile:'dist/rebalance-worker.js',legalComments:'eof'});

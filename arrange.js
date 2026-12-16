@@ -303,6 +303,48 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6) {
   return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm),grid):'',outOfRange:voices[index]?.events.some(note=>note.pitch<28 || note.pitch>101)??false}));
 }
 
+
+// Move notes only between parts with identical playback settings and no overlap.
+// Re-encoding keeps the original musical event times and lengths.
+export function rebalanceScore(score, bpm, partCount, instruments, limit=2400, volumes=[]) {
+  if(!Number.isInteger(partCount)||partCount<1||partCount>6||!Number.isFinite(bpm)||bpm<=0||!Array.isArray(instruments)||instruments.length<partCount||instruments.slice(0,partCount).some(name=>typeof name!=='string'||!name)) throw Error('楽譜の設定を確認してください。');
+  const toTicks=t=>Math.round(t*bpm*Q/60), parts=[];
+  let total=0;
+  for(let i=0;i<partCount;i++) {
+    const mml=score[i]?.mml||'',volume=Number(volumes[i]??mml.match(/^T\d+V(\d+)/)?.[1]??12);
+    const events=parseMML(mml).map(n=>({pitch:n.pitch,start:toTicks(n.start),end:toTicks(n.start+n.duration)}));
+    if(mml)total=Math.max(total,toTicks(parseMML(mml+'O4C1').at(-1).start));
+    parts.push({events,volume,instrument:instruments[i],index:i});
+  }
+  const render=p=>p.events.length?encode(p,0,total,Math.round(bpm),3):'';
+  let mmls=parts.map(render),moved=0;
+  for(let round=0;round<12;round++) {
+    let best=null;
+    for(let src=0;src<partCount;src++) {
+      const overflow=mmls[src].length-limit;if(overflow<=0)continue;
+      for(let dst=0;dst<partCount;dst++) {
+        if(src===dst||parts[src].instrument!==parts[dst].instrument||parts[src].volume!==parts[dst].volume)continue;
+        const eligible=parts[src].events.filter(n=>{const at=firstOverlap(parts[dst].events,n.start);return at===parts[dst].events.length||parts[dst].events[at].start>=n.end;});
+        if(!eligible.length)continue;
+        const amounts=[...new Set([1,...[64,32,16,8,4,2].map(n=>Math.ceil(eligible.length/n)),Math.ceil(eligible.length*3/4),eligible.length])];
+        for(const amount of amounts){
+          const selected=new Set(eligible.slice(0,amount));
+          const from={...parts[src],events:parts[src].events.filter(n=>!selected.has(n))};
+          const to={...parts[dst],events:[...parts[dst].events,...selected].sort((a,b)=>a.start-b.start||a.pitch-b.pitch)};
+          const a=render(from),b=render(to);
+          if(b.length>limit||a.length>=mmls[src].length)continue;
+          const improvement=overflow-Math.max(0,a.length-limit);
+          if(improvement>0&&(!best||improvement>best.improvement))best={src,dst,from,to,a,b,amount,improvement};
+        }
+      }
+    }
+    if(!best)break;
+    parts[best.src]=best.from;parts[best.dst]=best.to;mmls[best.src]=best.a;mmls[best.dst]=best.b;moved+=best.amount;
+  }
+  const result=Array.from({length:6},(_,index)=>index<partCount?{...score[index],index,mml:mmls[index],outOfRange:parts[index].events.some(n=>n.pitch<28||n.pitch>101)}:{...score[index],index});
+  return {voices:result,moved,overLimit:mmls.some(m=>m.length>limit)};
+}
+
 export function parseMML(mml) {
   const str=mml.toUpperCase().replace(/\s/g,'');
   const notes=[]; let pos=0,bpm=120,oct=4,def=4,velocity=1,time=0,tie=false;

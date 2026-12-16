@@ -23,12 +23,16 @@ async function setup(report,download){
  try{model=await downloadModel(new URL('model/model-gru.onnx',root).href,download,fetch,64136640);}catch(error){throw new Error('AIモデルを読み込めませんでした。通信状態を確認してください。',{cause:error})}
  report('AIモデルを準備中…残り時間は計算できません。');
  try{session=await ort.InferenceSession.create(model,{executionProviders:['wasm'],graphOptimizationLevel:'all'});}catch(error){throw new Error('AIモデルを準備できませんでした。端末の空きメモリを確認してください。',{cause:error})}
+ model=null;
  return {ort,front,session};
+}
+export async function prepare(report=()=>{},download=()=>{}){
+ if(!loaded)loaded=setup(report,download).catch(e=>{loaded=null;throw e});
+ return loaded;
 }
 export async function transcribe(samples,progress=()=>{},report=()=>{},download=()=>{}){
  if(!(samples instanceof Float32Array)||!samples.length)throw Error('音声データが空です。');
- if(!loaded)loaded=setup(report,download).catch(e=>{loaded=null;throw e});
- const {ort,front,session}=await loaded;
+ const {ort,front,session}=await prepare(report,download);
  report('音の解析を開始します…');
  const n=samples.length,T=Math.ceil(n/SR/.02);
  const maps=new Float32Array(6*T*KEYS),weights=new Float32Array(T);
