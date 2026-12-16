@@ -163,7 +163,7 @@ async function convert(){
    let worker,done=false,downloadStarted;
    const finish=(error,notes)=>{if(done)return;done=true;worker?.terminate();error?reject(error):resolve(notes)};
    try{
-    worker=new Worker('./dettato/js/worker.js?v=20261216-progress1',{type:'module'});
+    worker=new Worker('./dettato/js/worker.js?v=20261216-progress2',{type:'module'});
     worker.onmessage=event=>{const result=event.data;if(result.error)finish(Error(result.error+(result.detail?' 詳細: '+result.detail:'')));else if(result.notes)finish(null,result.notes);else if(result.download){const {loaded,total}=result.download;downloadStarted??=performance.now();if(total>0)el('progress').value=Math.min(1,loaded/total);else el('progress').removeAttribute('value');status('AIモデルを読み込み中　'+(total>0?Math.round(loaded/total*100)+'%（'+remainingText(loaded,total,(performance.now()-downloadStarted)/1000)+'）':'残り時間を計算できません'))}else if(result.stage){el('progress').removeAttribute('value');status(result.stage)}else if(Number.isFinite(result.progress))report(result.progress)};
     worker.onerror=event=>finish(Error('精密採譜プログラムを開始できませんでした。通信状態またはブラウザの対応状況を確認してください。'+(event.message?' 詳細: '+event.message:'')));
     worker.onmessageerror=()=>finish(Error('精密採譜の結果を受け取れませんでした。ページを開き直して再度お試しください。'));

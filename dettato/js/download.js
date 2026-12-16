@@ -1,10 +1,11 @@
 // Fetch without sending the user's music; reuse one buffer when size is known.
-export async function downloadModel(url,report=()=>{},fetcher=fetch){
+export async function downloadModel(url,report=()=>{},fetcher=fetch,expectedBytes=null){
  const response=await fetcher(url);
  if(!response.ok)throw Error(`HTTP ${response.status}`);
  const header=Number(response.headers.get('content-length'));
  const encoding=response.headers.get('content-encoding');
- const total=(!encoding||encoding==='identity')&&Number.isSafeInteger(header)&&header>0?header:null;
+ const total=(!encoding||encoding==='identity')&&Number.isSafeInteger(header)&&header>0?header:
+   Number.isSafeInteger(expectedBytes)&&expectedBytes>0?expectedBytes:null;
  report(0,total);
  if(!response.body?.getReader){const data=new Uint8Array(await response.arrayBuffer());report(data.length,total);return data;}
  const reader=response.body.getReader(),buffer=total?new Uint8Array(total):null,chunks=[];

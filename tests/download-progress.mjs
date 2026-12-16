@@ -11,6 +11,9 @@ assert.deepEqual([...result],[1,2,3,4]);assert.deepEqual(updates,[[0,4],[2,4],[4
 const unknown=[];
 assert.deepEqual([...(await downloadModel('/model',(a,b)=>unknown.push([a,b]),async()=>response([[5],[6,7]])))],[5,6,7]);
 assert.equal(unknown[1][1],null);
+const known=[];
+assert.deepEqual([...(await downloadModel('/model',(a,b)=>known.push([a,b]),async()=>response([[5],[6,7]]),3))],[5,6,7]);
+assert.deepEqual(known,[[0,3],[1,3],[3,3]]);
 const compressed=[];
 assert.deepEqual([...(await downloadModel('/model',(a,b)=>compressed.push([a,b]),async()=>response([[8,9]],{'content-length':'1','content-encoding':'gzip'})))],[8,9]);
 assert.equal(compressed[1][1],null);

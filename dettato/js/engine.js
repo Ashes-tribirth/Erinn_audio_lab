@@ -19,7 +19,8 @@ async function setup(report,download){
  try{front=await loadHCQT(new URL('model',root).href);}catch(error){throw new Error('採譜データを読み込めませんでした。通信状態を確認してください。',{cause:error})}
  let model;
  report('AIモデルを読み込み中…');
- try{model=await downloadModel(new URL('model/model-gru.onnx',root).href,download);}catch(error){throw new Error('AIモデルを読み込めませんでした。通信状態を確認してください。',{cause:error})}
+ // Pinned model's decoded byte size, verified with its SHA-256 at build time.
+ try{model=await downloadModel(new URL('model/model-gru.onnx',root).href,download,fetch,64136640);}catch(error){throw new Error('AIモデルを読み込めませんでした。通信状態を確認してください。',{cause:error})}
  report('AIモデルを準備中…残り時間は計算できません。');
  try{session=await ort.InferenceSession.create(model,{executionProviders:['wasm'],graphOptimizationLevel:'all'});}catch(error){throw new Error('AIモデルを準備できませんでした。端末の空きメモリを確認してください。',{cause:error})}
  return {ort,front,session};
