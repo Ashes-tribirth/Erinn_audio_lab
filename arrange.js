@@ -182,6 +182,15 @@ export function arrange(notes,sourceBpm,players,limit=2400,playBpm=sourceBpm) {
   return sections;
 }
 
+// Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6) {
+  if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
+  if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
+  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}]);
+  const total=Math.max(0,...voices.map(voice=>voice.events.at(-1)?.end||0));
+  return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm)):''}));
+}
+
 export function parseMML(mml) {
   const str=mml.toUpperCase().replace(/\s/g,'');
   const notes=[]; let pos=0,bpm=120,oct=4,def=4,velocity=1,time=0,tie=false;
