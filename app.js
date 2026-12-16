@@ -49,14 +49,15 @@ async function play(events){
  const timeline=[];
  for(const event of events){timeline.push({time:event.start,on:true,event});timeline.push({time:event.start+event.duration,on:false,event});}
  timeline.sort((a,b)=>a.time-b.time||Number(a.on)-Number(b.on));
- let start=ctx.currentTime+.2;let cursor=0;
+ const start=ctx.currentTime+.2;let cursor=0;
  status('試聴中');
  function tick(){
   if(id!==playId)return;
-  // Shift the shared clock forward when a busy browser misses a deadline.
-  // Every part keeps its position relative to that clock.
+  // Never shift the shared clock: that would stretch the song after a stall.
   const now=ctx.currentTime;
-  if(cursor<timeline.length && start+timeline[cursor].time<now)start+=now-(start+timeline[cursor].time)+.05;
+  if(cursor<timeline.length && start+timeline[cursor].time<now-.025){
+   stop();status('端末の処理が追いつかず試聴を停止しました。他のアプリを閉じて、もう一度お試しください。');return;
+  }
   while(cursor<timeline.length && start+timeline[cursor].time<=now+.025){
    const item=timeline[cursor++],event=item.event,key=event.voiceKey,channel=instrumentChannel(key);
    if(item.on){
@@ -81,7 +82,7 @@ function render(){
  voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),Number(el('parts').value));
  el('voices').replaceChildren();
  el('summary').textContent=notes.length+'音を採譜 ／ 元テンポ '+sourceBpm+' BPM';
- let tooLong=false;
+ let tooLong=false,rangeProblem=false;
  for(const voice of voices){
   const box=dom('div');box.className='voice';
   const ta=dom('textarea');ta.readOnly=true;ta.value=voice.mml;
@@ -93,16 +94,17 @@ function render(){
   instrument.setAttribute('aria-label',label+'の試聴楽器');
   instrument.onchange=()=>changeVoice(key,instrument.value);
   instrument.dataset.voiceKey=key;
-  const over=voice.mml.length>2400;tooLong ||= over;
+  const over=voice.mml.length>2400;tooLong ||= over;rangeProblem ||= voice.outOfRange;
   const count=voice.mml.length+' / 2400文字'+(over?'（上限超過）':'');
   const copy=action('コピー',async()=>{try{await navigator.clipboard.writeText(voice.mml);status(label+'をコピーしました。')}catch{ta.focus();ta.select();status('楽譜を選択しました。コピーを選んでください。')}});
   copy.disabled=over||!voice.mml;
   box.append(dom('strong',label+'　'+count),field('試聴楽器',instrument),ta,copy,action('試聴',()=>play(parseMML(voice.mml).map(n=>({...n,voiceKey:key})))),action('MML保存',()=>save(voice.mml,'text/plain','erinn-'+label+'.mml')));
   if(over)box.append(dom('p','2,400文字を超えています。このままではゲーム内の欄に収まりません。'));
+  if(voice.outOfRange)box.append(dom('p','ゲーム内の音域から外れる音が含まれます。MMLは元の音程を保持しますが、ゲーム内では別の高さで鳴る場合があります。')); 
   el('voices').append(box);
  }
  el('result').hidden=false;
- status(tooLong?'2,400文字を超えたパートがあります。':'楽譜ができました。');
+ status(tooLong||rangeProblem?'文字数または音域に問題があるパートがあります。':'楽譜ができました。');
 }
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
 async function convert(){

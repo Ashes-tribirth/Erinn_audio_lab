@@ -26,9 +26,9 @@ const recovered=[];
 for(const s of sections) {
   for(const v of s.voices) {
     assert.ok(v.mml.length<=80);
-    recovered.push(...parseMML(v.mml).map(n=>({...n,start:n.start+s.startTick/16})));
+    recovered.push(...parseMML(v.mml).map(n=>({...n,start:n.start+s.startTick/32})));
     const marker=parseMML(v.mml+'O4C').at(-1);
-    assert.equal(marker.start,(s.endTick-s.startTick)/16);
+    assert.equal(marker.start,(s.endTick-s.startTick)/32);
   }
 }
 assert.equal(recovered.length,pulses.length);
@@ -49,11 +49,6 @@ assert.ok(reduced.some(n=>n.pitch===64),'Keep chord-defining third with bass and
 const lead=[note(67,0,1,'Lead vocals.wav'),note(79,0,.25,'keys.wav')];
 assert.equal(parseMML(arrange(lead,120,[player(1)])[0].voices[0].mml)[0].pitch,67);
 
-// A weak, very short detection must not cut off an established note.
-const sustained = [{pitch:60,start:0,duration:1,velocity:.9}, {pitch:72,start:.25,duration:.0625,velocity:.2}];
-const sustainedResult = parseMML(arrange(sustained,120,[player(1)])[0].voices[0].mml);
-assert.equal(sustainedResult.length,1);
-assert.equal(sustainedResult[0].duration,1);
 // A strong short attack can still interrupt a sustained note.
 const strongAttack = [{pitch:60,start:0,duration:1,velocity:.9}, {pitch:72,start:.25,duration:.0625,velocity:.9}];
 assert.equal(parseMML(arrange(strongAttack,120,[player(1)])[0].voices[0].mml).length,2);

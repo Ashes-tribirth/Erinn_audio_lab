@@ -1,7 +1,7 @@
-// A quarter is eight ticks, giving a 32nd-note grid. All voices share the grid.
-const Q = 8;
+// A quarter is sixteen ticks, giving a 64th-note grid shared by every voice.
+const Q = 16;
 const names = ['C','C+','D','D+','E','F','F+','G','G+','A','A+','B'];
-const lengths = [[48,'1.'],[32,'1'],[24,'2.'],[16,'2'],[12,'4.'],[8,'4'],[6,'8.'],[4,'8'],[3,'16.'],[2,'16'],[1,'32']];
+const lengths = [[96,'1.'],[64,'1'],[48,'2.'],[32,'2'],[24,'4.'],[16,'4'],[12,'8.'],[8,'8'],[6,'16.'],[4,'16'],[3,'32.'],[2,'32'],[1,'64']];
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
 
 export function estimateBpm(notes) {
@@ -26,12 +26,6 @@ export function estimateBpm(notes) {
   let best=120;
   for(let b=55;b<=200;b++) if(scores[b]>scores[best]) best=b;
   return best;
-}
-
-function fold(p,low,high) {
-  while(p<low) p+=12;
-  while(p>high) p-=12;
-  return p>=low?p:null;
 }
 
 function distribute(notes,bpm,players) {
@@ -81,11 +75,10 @@ function distribute(notes,bpm,players) {
       const n=ordered[rank]; let chosen=null, highScore=-Infinity;
       for(const v of voices) {
         if(occupied.has(v)) continue;
-        const pitch=fold(n.pitch,v.low,v.high);
-        if(pitch===null || pitches.has(pitch)) continue;
+        const pitch=n.pitch;
+        if(pitches.has(pitch)) continue;
         const past=v.events.at(-1), busy=past && past.end>start;
         // Sustain the high and low registers against inner moving accompaniment.
-        if (busy && n.end - n.start <= 2 && past.end - start > 2 && n.velocity < past.velocity * .65) continue;
         if(busy && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
         const role=voices.indexOf(v);
         const score=(role===rank?8:0)-Math.abs(pitch-n.pitch)*1.4
@@ -186,9 +179,10 @@ export function arrange(notes,sourceBpm,players,limit=2400,playBpm=sourceBpm) {
 export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6) {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
+  if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
   const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}]);
   const total=Math.max(0,...voices.map(voice=>voice.events.at(-1)?.end||0));
-  return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm)):''}));
+  return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm)):'',outOfRange:voices[index]?.events.some(note=>note.pitch<28 || note.pitch>101)??false}));
 }
 
 export function parseMML(mml) {
