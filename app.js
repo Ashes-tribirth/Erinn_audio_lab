@@ -38,6 +38,7 @@ function select(values,initial){const s=dom('select');for(const v of values)s.ad
 function field(name,control){const l=dom('label',name);l.append(control);return l}
 function stop(){playId++;if(synth)synth.stopAll(true);activeNotes.clear();}
 async function play(events){
+ if(!events.length){status('このパートに音符がありません。');return;}
  stop();const id=playId;
  ctx ||= new (window.AudioContext||window.webkitAudioContext)();
  await ctx.resume();
@@ -73,7 +74,7 @@ async function play(events){
  }
  tick();
 }
-function action(label,fn){const b=dom('button',label);b.onclick=()=>Promise.resolve().then(fn).catch(e=>status(e.message));return b}
+function action(label,fn){const b=dom('button',label);b.onclick=()=>{try{Promise.resolve(fn()).catch(e=>status(e.message))}catch(e){status(e.message)}};return b}
 function save(bytes,type,name){const u=URL.createObjectURL(new Blob([bytes],{type}));const a=dom('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}
 function render(){
  stop();
