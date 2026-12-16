@@ -1,30 +1,16 @@
 import {Midi} from '@tonejs/midi';
 import {analyzeSamples} from './engine.js';
 import {arrange,estimateBpm,parseMML} from './arrange.js';
+import {previewInstruments,setPreviewSound} from './preview-sound.js';
 window.analyzeSamples=analyzeSamples;
 const el=id=>document.getElementById(id);
 const status=message=>el('status').textContent=message;
 const instruments={'リュート':3,'マンドリン':3,'ピアノ':3,'フルート':1,'バイオリン':1,'シャリュモー':3,'シロフォン':1,'バスドラム':1,'手動指定':6};
-// Preview synthesis approximates instrument families. It does not use game audio.
-const sounds={
- 'リュート':{partials:[1,.45,.24,.12],decay:.15,attack:.008},
- 'マンドリン':{partials:[1,.75,.5,.3,.16],decay:.05,attack:.004},
- 'ピアノ':{partials:[1,.5,.2,.12,.07],decay:.13,attack:.006},
- 'フルート':{partials:[1,.16,.04],decay:.65,attack:.055},
- 'バイオリン':{partials:[1,.7,.48,.3,.2,.14],decay:.65,attack:.065},
- 'シャリュモー':{partials:[1,.05,.65,.03,.3],decay:.6,attack:.035},
- 'シロフォン':{partials:[1,.12,.35,.08,.18],decay:.025,attack:.003},
- 'バスドラム':{partials:[1,.15,.04],decay:.015,attack:.003}
-};
 const voiceInstruments=new Map(),activeSounds=new Set();
 function voiceKey(player,index){return player+':'+index}
-function waveFor(name){
- const sound=sounds[name]||sounds['リュート'];
- return ctx.createPeriodicWave(new Float32Array(sound.partials.length+1),Float32Array.from([0,...sound.partials]));
-}
 function changeVoice(key,name){
  voiceInstruments.set(key,name);
- for(const active of activeSounds) if(active.key===key) active.oscillator.setPeriodicWave(waveFor(name));
+ for(const active of activeSounds) if(active.key===key) setPreviewSound(ctx,active.oscillator,active.gain,name,active.pitch,active.velocity,active.start,active.end);
 }
 let ctx,files=[],notes=[],sections=[],players=[],sourceBpm=120,playBpm=120,urls=[],sourceKey='',playId=0,bus;
 const dom=(tag,content)=>{const node=document.createElement(tag);if(content!=null)node.textContent=content;return node};
@@ -35,7 +21,12 @@ function setPlayers(){
  for(let i=0;i<Number(el('count').value);i++){
   const p=saved[i]||{instrument:i?'マンドリン':'リュート',polyphony:3,volume:12,low:28,high:101};
   const box=dom('div');box.className='player';const ins=select(Object.keys(instruments),p.instrument);
-  const voices=select([1,2,3,4,5,6],p.polyphony);const update=()=>{for(const o of voices.options)o.disabled=Number(o.value)>instruments[ins.value];voices.value=Math.min(+voices.value,instruments[ins.value]);};ins.onchange=update;update();
+  const voices=select([1,2,3,4,5,6],p.polyphony);const update=()=>{for(const o of voices.options)o.disabled=Number(o.value)>instruments[ins.value];voices.value=Math.min(+voices.value,instruments[ins.value]);};ins.onchange=()=>{
+   update();
+   if(!previewInstruments.includes(ins.value))return;
+   for(const [key] of voiceInstruments)if(key.startsWith(i+':'))changeVoice(key,ins.value);
+   for(const other of el('voices').querySelectorAll('select[data-voice-key]'))if(other.dataset.voiceKey.startsWith(i+':'))other.value=ins.value;
+  };update();
   const volume=select([...Array(16).keys()],p.volume);
   const ranges=['low','high'].map(k=>{const input=dom('input');input.type='number';input.min=28;input.max=101;input.value=p[k];return input;});
   box.append(field((i+1)+'人目の楽器',ins),field('同時に鳴らす音',voices),field('楽譜の音量',volume),field('最低音（MIDI）',ranges[0]),field('最高音（MIDI）',ranges[1]));el('players').append(box);
@@ -51,11 +42,9 @@ async function play(events){
  function tick(){if(id!==playId)return;while(cursor<events.length&&events[cursor].start<ctx.currentTime-start+.35){
   const e=events[cursor++],t=start+e.start,end=t+Math.max(.025,e.duration),g=ctx.createGain(),o=ctx.createOscillator();
   const name=voiceInstruments.get(e.voiceKey)||e.instrument||'リュート';
-  const sound=sounds[name]||sounds['リュート'];
-  o.setPeriodicWave(waveFor(name));o.frequency.value=440*2**((e.pitch-69)/12);
-  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(e.velocity*.55,Math.min(end,t+sound.attack));g.gain.exponentialRampToValueAtTime(Math.max(.0001,e.velocity*sound.decay),end);g.gain.linearRampToValueAtTime(0,end+.035);
+  setPreviewSound(ctx,o,g,name,e.pitch,e.velocity,t,end);
   o.connect(g);g.connect(bus);o.start(t);o.stop(end+.04);
-  const active={key:e.voiceKey,oscillator:o};activeSounds.add(active);
+  const active={key:e.voiceKey,oscillator:o,gain:g,pitch:e.pitch,velocity:e.velocity,start:t,end};activeSounds.add(active);
   o.onended=()=>{activeSounds.delete(active);o.disconnect();g.disconnect()};
  }if(cursor<events.length)setTimeout(tick,100)}tick();
 }
@@ -72,8 +61,8 @@ function render(){
   const box=dom('div');box.className='voice';const ta=dom('textarea');ta.readOnly=true;ta.value=v.mml;ta.setAttribute('aria-label','楽譜コード');
   const label=(v.player+1)+'人目・'+(v.index===0?'メロディー':'和音'+v.index);
   const key=voiceKey(v.player,v.index);
-  if(!voiceInstruments.has(key))voiceInstruments.set(key,sounds[players[v.player].instrument]?players[v.player].instrument:'リュート');
-  const instrument=select(Object.keys(sounds),voiceInstruments.get(key));
+  if(!voiceInstruments.has(key))voiceInstruments.set(key,previewInstruments.includes(players[v.player].instrument)?players[v.player].instrument:'リュート');
+  const instrument=select(previewInstruments,voiceInstruments.get(key));
   instrument.setAttribute('aria-label',label+'の試聴楽器');
   instrument.onchange=()=>{changeVoice(key,instrument.value);for(const other of el('voices').querySelectorAll('select[data-voice-key]'))if(other.dataset.voiceKey===key)other.value=instrument.value;};
   instrument.dataset.voiceKey=key;
