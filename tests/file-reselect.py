@@ -15,5 +15,8 @@ with sync_playwright() as pw:
   p.locator('#files').set_input_files({'name':'bad.wav','mimeType':'audio/wav','buffer':b'bad'})
   p.wait_for_function("document.getElementById('status').textContent.includes('再生できません')")
   assert p.locator('#files').input_value()==''
- print('PASS failed file can be selected again with a clear error',flush=True);b.close()
+ print('PASS failed file can be selected again with a clear error',flush=True)
+ p.evaluate("()=>{File.prototype.arrayBuffer=function(){return Promise.reject(Error('Load failed'))}}")
+ p.locator('#files').set_input_files(str(audio));p.wait_for_function("document.getElementById('status').textContent.includes('読み込めません')");assert p.locator('#files').is_enabled()
+ print('PASS failed file read explains the issue and enables retry',flush=True);b.close()
 s.shutdown()

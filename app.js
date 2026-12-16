@@ -125,13 +125,13 @@ async function convert(){
  const pending=[];let midiTempo;el('progress').hidden=false;el('progress').value=0;el('result').hidden=true;
  for(const id of ['files','rebuild'])el(id).disabled=true;
  try{
- for(let i=0;i<files.length;i++){const f=files[i];status(f.name+' を読み込み中…');const data=await f.arrayBuffer();
+ for(let i=0;i<files.length;i++){const f=files[i];status(f.name+' を読み込み中…');let data;try{data=await f.arrayBuffer()}catch{throw Error(f.name+' を読み込めません。ファイルが端末に保存されているか確認し、選び直してください。')}
  if(/\.midi?$/i.test(f.name)){let m;try{m=new Midi(data)}catch{throw Error('MIDIを読み込めません。標準MIDI形式で保存し直してください。')}midiTempo??=m.header.tempos[0]?.bpm;
  m.tracks.forEach((tr,j)=>{if(tr.channel!==9)for(const n of tr.notes)pending.push({pitch:n.midi,start:n.time,duration:n.duration,velocity:n.velocity,track:i+':'+j})});continue}
  status(f.name+' の音声を開いています…');
  let audio;try{const decoder=new OfflineAudioContext(1,1,22050);audio=await decoder.decodeAudioData(data)}catch{throw Error(f.name+' を再生できません。MP3またはPCM WAVで書き出し直してください。')}
  status(f.name+' の音声を採譜用に準備しています…');
- const sampleRate=el('method').value==='dettato'?16000:22050;const offline=new OfflineAudioContext(1,Math.ceil(audio.duration*sampleRate),sampleRate);const src=offline.createBufferSource();src.buffer=audio;src.connect(offline.destination);src.start();const mono=(await offline.startRendering()).getChannelData(0);
+ const sampleRate=el('method').value==='dettato'?16000:22050;const offline=new OfflineAudioContext(1,Math.ceil(audio.duration*sampleRate),sampleRate);const src=offline.createBufferSource();src.buffer=audio;src.connect(offline.destination);src.start();let mono;try{mono=(await offline.startRendering()).getChannelData(0)}catch{throw Error(f.name+' を採譜用に準備できません。ほかのアプリを閉じるか、短い音源でお試しください。')}
  status(f.name+' を採譜中…');
  const report=v=>{el('progress').value=(i+v)/files.length;status(v===0&&el('method').value==='ai'?f.name+' のAIモデルを準備中…':f.name+' を採譜中　'+Math.round(v*100)+'%')};
  let found;
