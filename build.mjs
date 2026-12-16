@@ -1,6 +1,9 @@
 import {build} from 'esbuild';
 import {mkdir,cp,copyFile} from 'node:fs/promises';
 await mkdir('dist',{recursive:true});
+await cp('dettato','dist/dettato',{recursive:true});
+await mkdir('dist/dettato/vendor/ort-1.23',{recursive:true});
+for(const name of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']) await copyFile('node_modules/onnxruntime-web/dist/'+name,'dist/dettato/vendor/ort-1.23/'+name);
 for(const name of ['index.html','style.css'])await copyFile(name,'dist/'+name);
 await cp('node_modules/@spotify/basic-pitch/model','dist/model',{recursive:true});
 await copyFile('node_modules/@spotify/basic-pitch/LICENSE','dist/model/LICENSE.txt');
@@ -12,4 +15,4 @@ for (const scope of ['@tensorflow','@tonejs','@spotify'])for(const dep of await 
  const path='node_modules/'+scope+'/'+dep;
  for(const name of await readdir(path))if(/^(license|notice)(\.|$)/i.test(name))await copyFile(path+'/'+name,'dist/licenses/'+dep+'-'+name);
 }
-await build({entryPoints:['app.js'],bundle:true,minify:true,outfile:'dist/app.js',legalComments:'eof'});
+await build({entryPoints:['app.js'],bundle:true,external:['./dettato/js/engine.js'],minify:true,outfile:'dist/app.js',legalComments:'eof'});
