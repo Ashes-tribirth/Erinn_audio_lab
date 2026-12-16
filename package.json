@@ -16,6 +16,7 @@
     "@tensorflow/tfjs-backend-wasm": "^3.21.0",
     "@tonejs/midi": "^2.0.28",
     "esbuild": "^0.28.2",
-    "onnxruntime-web": "1.23.2"
+    "onnxruntime-web": "1.23.2",
+    "spessasynth_lib": "4.4.13"
   }
 }

@@ -1,33 +1,72 @@
 import {Midi} from '@tonejs/midi';
 import {analyzeSamples} from './engine.js';
 import {arrangeScore,estimateBpm,parseMML} from './arrange.js';
-import {previewInstruments,setPreviewSound} from './preview-sound.js';
+import {WorkletSynthesizer} from 'spessasynth_lib';
 window.analyzeSamples=analyzeSamples;
 const el=id=>document.getElementById(id);
 const status=message=>el('status').textContent=message;
-const voiceInstruments=new Map(),activeSounds=new Set();
+const previewInstruments=['リュート','マンドリン','ピアノ','フルート','バイオリン','シャリュモー','シロフォン','バスドラム'];
+const programs={'リュート':24,'マンドリン':25,'ピアノ':0,'フルート':73,'バイオリン':40,'シャリュモー':71,'シロフォン':13,'バスドラム':0};
+const voiceInstruments=new Map(),activeNotes=new Map();
 function voiceKey(player,index){return player+':'+index}
+function instrumentChannel(key){return Number(key.split(':')[1])}
+function midiPitch(name,pitch){return name==='バスドラム'?36:pitch}
+function configureChannel(channel,name){synth.midiChannels[channel].setDrums(name==='バスドラム');synth.programChange(channel,programs[name]);}
 function changeVoice(key,name){
  voiceInstruments.set(key,name);
- for(const active of activeSounds) if(active.key===key) setPreviewSound(ctx,active.oscillator,active.gain,name,active.pitch,active.velocity,active.start,active.end);
+ if(!synth)return;
+ const channel=instrumentChannel(key),active=activeNotes.get(key);
+ if(active)synth.noteOff(channel,active.playingPitch);
+ configureChannel(channel,name);
+ if(active){active.playingPitch=midiPitch(name,active.pitch);synth.noteOn(channel,active.playingPitch,active.velocity)}
 }
-let ctx,files=[],notes=[],voices=[],sourceBpm=120,playBpm=120,urls=[],sourceKey='',playId=0,bus;
+let ctx,synth,synthPromise,files=[],notes=[],voices=[],sourceBpm=120,playBpm=120,urls=[],sourceKey='',playId=0;
+async function prepareSynth(){
+ if(synth)return synth;
+ if(!synthPromise)synthPromise=(async()=>{
+  await ctx.audioWorklet.addModule('./soundfont/processor.js');
+  const response=await fetch('./soundfont/TimGM6mb.sf2');
+  if(!response.ok)throw Error('楽器音源を読み込めませんでした。通信を確認して再度お試しください。');
+  const bank=await response.arrayBuffer(),instance=new WorkletSynthesizer(ctx);
+  await instance.soundBankManager.addSoundBank(bank,'preview');
+  await instance.isReady;instance.connect(ctx.destination);synth=instance;return instance;
+ })().catch(error=>{synthPromise=null;throw error});
+ return synthPromise;
+}
 const dom=(tag,content)=>{const node=document.createElement(tag);if(content!=null)node.textContent=content;return node};
 function select(values,initial){const s=dom('select');for(const v of values)s.add(new Option(v,v));s.value=initial;return s}
 function field(name,control){const l=dom('label',name);l.append(control);return l}
-function stop(){playId++;if(bus){bus.disconnect();bus=null;}activeSounds.clear();}
+function stop(){playId++;if(synth)synth.stopAll(true);activeNotes.clear();}
 async function play(events){
- stop();ctx ||= new AudioContext();await ctx.resume();const id=playId;
- bus=ctx.createGain();bus.gain.value=.12;bus.connect(ctx.destination);
- const start=ctx.currentTime+.06;let cursor=0;events.sort((a,b)=>a.start-b.start);
- function tick(){if(id!==playId)return;while(cursor<events.length&&events[cursor].start<ctx.currentTime-start+.35){
-  const e=events[cursor++],t=start+e.start,end=t+Math.max(.025,e.duration),g=ctx.createGain(),o=ctx.createOscillator();
-  const name=voiceInstruments.get(e.voiceKey)||e.instrument||'リュート';
-  setPreviewSound(ctx,o,g,name,e.pitch,e.velocity,t,end);
-  o.connect(g);g.connect(bus);o.start(t);o.stop(end+.04);
-  const active={key:e.voiceKey,oscillator:o,gain:g,pitch:e.pitch,velocity:e.velocity,start:t,end};activeSounds.add(active);
-  o.onended=()=>{activeSounds.delete(active);o.disconnect();g.disconnect()};
- }if(cursor<events.length)setTimeout(tick,100)}tick();
+ stop();const id=playId;
+ ctx ||= new (window.AudioContext||window.webkitAudioContext)();
+ await ctx.resume();
+ status('楽器音源を読み込み中…');
+ await prepareSynth();
+ if(id!==playId)return;
+ for(const event of events){const key=event.voiceKey;if(!voiceInstruments.has(key))voiceInstruments.set(key,'リュート');}
+ for(const key of new Set(events.map(event=>event.voiceKey)))configureChannel(instrumentChannel(key),voiceInstruments.get(key));
+ const timeline=[];
+ for(const event of events){timeline.push({time:event.start,on:true,event});timeline.push({time:event.start+event.duration,on:false,event});}
+ timeline.sort((a,b)=>a.time-b.time||Number(a.on)-Number(b.on));
+ const start=ctx.currentTime+.07;let cursor=0;
+ status('試聴中');
+ function tick(){
+  if(id!==playId)return;
+  while(cursor<timeline.length && start+timeline[cursor].time<=ctx.currentTime+.025){
+   const item=timeline[cursor++],event=item.event,key=event.voiceKey,channel=instrumentChannel(key);
+   if(item.on){
+    const name=voiceInstruments.get(key),pitch=midiPitch(name,event.pitch),velocity=Math.max(1,Math.min(127,Math.round(event.velocity*127)));
+    synth.noteOn(channel,pitch,velocity,{time:Math.max(ctx.currentTime,start+item.time)});
+    activeNotes.set(key,{pitch:event.pitch,playingPitch:pitch,velocity});
+   }else{
+    const active=activeNotes.get(key);
+    if(active){synth.noteOff(channel,active.playingPitch,{time:Math.max(ctx.currentTime,start+item.time)});activeNotes.delete(key);}
+   }
+  }
+  if(cursor<timeline.length)setTimeout(tick,15);else status('試聴が終わりました。');
+ }
+ tick();
 }
 function action(label,fn){const b=dom('button',label);b.onclick=()=>Promise.resolve().then(fn).catch(e=>status(e.message));return b}
 function save(bytes,type,name){const u=URL.createObjectURL(new Blob([bytes],{type}));const a=dom('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}

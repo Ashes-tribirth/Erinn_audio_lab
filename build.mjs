@@ -1,6 +1,9 @@
 import {build} from 'esbuild';
 import {mkdir,cp,copyFile} from 'node:fs/promises';
 await mkdir('dist',{recursive:true});
+await cp('soundfont','dist/soundfont',{recursive:true});
+await copyFile('node_modules/spessasynth_lib/dist/spessasynth_processor.min.js','dist/soundfont/processor.js');
+await copyFile('node_modules/spessasynth_lib/LICENSE','dist/soundfont/SPESSASYNTH-LICENSE.txt');
 await cp('dettato','dist/dettato',{recursive:true});
 await mkdir('dist/dettato/vendor/ort-1.23',{recursive:true});
 for(const name of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']) await copyFile('node_modules/onnxruntime-web/dist/'+name,'dist/dettato/vendor/ort-1.23/'+name);
