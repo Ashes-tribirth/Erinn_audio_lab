@@ -19,6 +19,10 @@ assert.deepEqual([...(await downloadModel('/model',(a,b)=>compressed.push([a,b])
 assert.equal(compressed[1][1],null);
 await assert.rejects(downloadModel('/model',()=>{},async()=>new Response('',{status:404})),/HTTP 404/);
 await assert.rejects(downloadModel('/model',()=>{},async()=>response([[1]],{'content-length':'2'})),/途中/);
+let cancelled=false;
+const stalled=new Response(new ReadableStream({cancel(){cancelled=true}}));
+await assert.rejects(downloadModel('/model',()=>{},async()=>stalled,null,10),/長時間止まっています/);
+assert.equal(cancelled,true);
 assert.equal(remainingText(25,100,20),'残り約1分');
 assert.equal(remainingText(50,100,10),'残り約10秒');
 assert.equal(remainingText(0,100,3),'残り時間を計算中');
