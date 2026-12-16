@@ -2,6 +2,7 @@ import {Midi} from '@tonejs/midi';
 import {analyzeSamples} from './engine.js';
 import {arrangeScore,estimateBpm,parseMML} from './arrange.js';
 import {WorkletSynthesizer} from 'spessasynth_lib';
+import {createFallbackSynth} from './fallback-synth.js';
 window.analyzeSamples=analyzeSamples;
 const el=id=>document.getElementById(id);
 const status=message=>{el('status').textContent=message;const preview=el('preview-status');if(preview)preview.textContent=message};
@@ -20,17 +21,23 @@ function changeVoice(key,name){
  configureChannel(channel,name);
  if(active){active.playingPitch=midiPitch(name,active.pitch);synth.noteOn(channel,active.playingPitch,active.velocity)}
 }
-let ctx,synth,synthPromise,files=[],notes=[],voices=[],sourceBpm=120,playBpm=120,urls=[],sourceKey='',playId=0;
+let ctx,synth,synthPromise,usingFallback=false,files=[],notes=[],voices=[],sourceBpm=120,playBpm=120,urls=[],sourceKey='',playId=0;
 async function prepareSynth(){
  if(synth)return synth;
  if(!synthPromise)synthPromise=(async()=>{
-  if(!ctx.audioWorklet)throw Error('このブラウザでは楽器音源を再生できません。Safariを最新版に更新してお試しください。');
-  await ctx.audioWorklet.addModule('./soundfont/processor.js');
-  const response=await fetch('./soundfont/TimGM6mb.sf2');
-  if(!response.ok)throw Error('楽器音源を読み込めませんでした。通信を確認して再度お試しください。');
-  const bank=await response.arrayBuffer(),instance=new WorkletSynthesizer(ctx);
-  await instance.soundBankManager.addSoundBank(bank,'preview');
-  await instance.isReady;instance.connect(ctx.destination);synth=instance;return instance;
+  try{
+   if(!ctx.audioWorklet)throw Error('AudioWorklet unavailable');
+   await ctx.audioWorklet.addModule('./soundfont/processor.js');
+   const response=await fetch('./soundfont/TimGM6mb.sf2');
+   if(!response.ok)throw Error('SoundFont download failed');
+   const bank=await response.arrayBuffer(),instance=new WorkletSynthesizer(ctx);
+   await instance.soundBankManager.addSoundBank(bank,'preview');
+   await instance.isReady;instance.connect(ctx.destination);synth=instance;usingFallback=false;return instance;
+  }catch(error){
+   console.warn('Using compact preview samples:',error);
+   try{synth=await createFallbackSynth(ctx);usingFallback=true;return synth}
+   catch(cause){throw Error('楽器音源を読み込めません。ページを再読み込みしてお試しください。',{cause})}
+  }
  })().catch(error=>{synthPromise=null;throw error});
  return synthPromise;
 }
@@ -55,7 +62,7 @@ async function play(events){
  for(const event of events){timeline.push({time:event.start,on:true,event});timeline.push({time:event.start+event.duration,on:false,event});}
  timeline.sort((a,b)=>a.time-b.time||Number(a.on)-Number(b.on));
  const start=ctx.currentTime+.2;let cursor=0;
- status('試聴中');
+ status(usingFallback?'試聴中（軽量音源）':'試聴中');
  function tick(){
   if(id!==playId)return;
   // Never shift the shared clock: that would stretch the song after a stall.
