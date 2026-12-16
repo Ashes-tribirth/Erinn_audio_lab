@@ -3,6 +3,7 @@ const Q = 48;
 const names = ['C','C+','D','D+','E','F','F+','G','G+','A','A+','B'];
 const lengths = [[288,'1.'],[192,'1'],[144,'2.'],[96,'2'],[72,'4.'],[64,'3'],[48,'4'],[36,'8.'],[32,'6'],[24,'8'],[18,'16.'],[16,'12'],[12,'16'],[9,'32.'],[8,'24'],[6,'32'],[4,'48'],[3,'64']];
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+const isLead = track => /vocal|melody|lead|ボーカル|歌唱|主旋律/i.test(String(track??''));
 
 export function estimateBpm(notes) {
   const times = notes.map(n=>n.start).filter(Number.isFinite).sort((a,b)=>a-b);
@@ -118,7 +119,7 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
   for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])) {
     const pending=[...group.values()].sort((a,b)=>b.pitch-a.pitch);
     // Named vocal/lead stems provide stronger evidence than register alone.
-    const lead=pending.findIndex(n=>/vocal|melody|lead|ボーカル|歌唱|主旋律/i.test(String(n.track??'')));
+    const lead=pending.findIndex(n=>isLead(n.track));
     const first=pending.splice(Math.max(0,lead),1)[0],last=pending.pop();
     const ordered=[first];
     if(last) ordered.push(last);
@@ -143,11 +144,13 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
         const pitch=n.pitch;
         if(pitches.has(pitch)) continue;
         const past=v.events.at(-1), busy=past && past.end>start;
+        // Do not replace a labelled lead with an accompaniment attack.
+        if(busy && isLead(past.track) && !isLead(n.track)) continue;
         // Sustain the high and low registers against inner moving accompaniment.
         if(busy && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
         const role=voices.indexOf(v);
         const score=(role===rank?8:0)-Math.abs(pitch-n.pitch)*1.4
-          -(busy?18:0)-(past?Math.abs(past.pitch-pitch)*.3:0)
+          -(busy?1000:0)-(past?Math.abs(past.pitch-pitch)*.3:0)
           +(n.track!==undefined && previous.get(v)===n.track?3:0);
         if(score>highScore) { highScore=score; chosen={v,pitch}; }
       }
