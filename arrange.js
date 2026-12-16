@@ -170,7 +170,7 @@ function firstOverlap(events,start) {
   return lo;
 }
 
-function encode(v,start,end,bpm,grid) {
+function encodeOriginal(v,start,end,bpm,grid) {
   const tokens=[]; let cursor=start,octave=null;
   function emit(symbol,ticks) {
     let tied=false;
@@ -204,6 +204,52 @@ function encode(v,start,end,bpm,grid) {
     const [s,len,tie]=tok;
     return (tie?'&':'')+s+(len.replace('.','')===def?len.replace(def,''):len);
   }).join('');
+}
+
+
+// Select the shortest exact representation without moving or deleting notes.
+const durationOptimizers=new Map();
+const defaultLengths=['1','2','3','4','6','8','12','16','24','32','48','64'];
+function optimizedParts(ticks,def,symbol){
+ const key=def+'/'+symbol.length+'/'+(symbol==='R'?'rest':'note');
+ let table=durationOptimizers.get(key);
+ if(!table){
+  table=Array(576).fill(null);table[0]={cost:0};
+  for(let n=1;n<table.length;n++)for(const [size,len] of lengths){
+   if(size>n||!table[n-size])continue;
+   const suffix=len.replace('.','')===def?len.replace(def,''):len;
+   const cost=table[n-size].cost+symbol.length+suffix.length+(symbol==='R'?0:1);
+   if(!table[n]||cost<table[n].cost)table[n]={cost,size,len};
+  }
+  durationOptimizers.set(key,table);
+ }
+ const parts=[];
+ while(ticks>=576){parts.push('1.');ticks-=288;}
+ if(!table[ticks]&&parts.length){parts.pop();ticks+=288;}
+ if(!table[ticks])throw Error('音符の長さをMMLに変換できませんでした。');
+ while(ticks>0){const entry=table[ticks];parts.push(entry.len);ticks-=entry.size;}
+ return parts;
+}
+function encodeCompact(v,start,end,bpm,def){
+ let result='T'+bpm+'V'+clamp(Math.round(v.volume),0,15)+(def==='4'?'':'L'+def),cursor=start,octave=null;
+ function emit(symbol,ticks){let tie=false;for(const len of optimizedParts(ticks,def,symbol)){
+  const suffix=len.replace('.','')===def?len.replace(def,''):len;
+  result+=(tie&&symbol!=='R'?'&':'')+symbol+suffix;tie=true;
+ }}
+ for(let i=firstOverlap(v.events,start);i<v.events.length;i++){
+  const n=v.events[i];if(n.start>=end)break;
+  if(n.start>cursor)emit('R',n.start-cursor);
+  const oct=Math.floor(n.pitch/12)-1;
+  if(oct!==octave){result+=octave!==null&&Math.abs(oct-octave)===1?(oct>octave?'>':'<'):'O'+oct;octave=oct;}
+  emit(names[n.pitch%12],Math.min(n.end,end)-Math.max(n.start,start));cursor=Math.min(n.end,end);
+ }
+ if(cursor<end)emit('R',end-cursor);
+ return result;
+}
+function encode(v,start,end,bpm,grid){
+ let best=encodeOriginal(v,start,end,bpm,grid);
+ for(const def of defaultLengths){const candidate=encodeCompact(v,start,end,bpm,def);if(candidate.length<best.length)best=candidate;}
+ return best;
 }
 
 export function arrange(notes,sourceBpm,players,limit=2400,playBpm=sourceBpm) {

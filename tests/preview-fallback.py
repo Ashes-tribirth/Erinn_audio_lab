@@ -18,7 +18,8 @@ with sync_playwright() as pw:
   p.route('**/soundfont/'+broken,lambda route:route.abort());p.goto('http://127.0.0.1:'+str(s.server_port));p.locator('#files').set_input_files(str(path));p.locator('#result').wait_for(state='visible')
   for button in [p.locator('#voices .voice').first.get_by_role('button',name='試聴',exact=True),p.locator('#play')]:
    button.click();p.wait_for_function("document.getElementById('status').textContent.includes('軽量音源')",timeout=30000);p.wait_for_timeout(700)
-   rms=p.evaluate('''()=>{const a=window.probe,d=new Float32Array(a.fftSize);a.getFloatTimeDomainData(d);return Math.sqrt(d.reduce((n,x)=>n+x*x,0)/d.length)}''');assert rms>.00005,(broken,rms,p.locator('#status').inner_text());p.locator('#stop').click()
+   rms=p.evaluate('''()=>{const a=window.probe,d=new Float32Array(a.fftSize);a.getFloatTimeDomainData(d);return Math.sqrt(d.reduce((n,x)=>n+x*x,0)/d.length)}''');assert rms>.00005,(broken,rms,p.locator('#status').inner_text());p.locator('#stop').click();p.wait_for_timeout(250)
+   after=p.evaluate('''()=>{const a=window.probe,d=new Float32Array(a.fftSize);a.getFloatTimeDomainData(d);return Math.sqrt(d.reduce((n,x)=>n+x*x,0)/d.length)}''');assert after<.00005,(broken,'did not stop',after)
   print('PASS fallback for',broken,'individual and whole preview audible',flush=True);p.close()
  b.close()
 s.shutdown()
