@@ -1,4 +1,4 @@
-import {transcribe} from './engine.js';
+import {transcribe} from './engine.js?v=20261216-fast1';
 self.onmessage=async event=>{
  try{
   const notes=await transcribe(new Float32Array(event.data),value=>self.postMessage({progress:value}));

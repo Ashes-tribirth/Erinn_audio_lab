@@ -1,7 +1,8 @@
 // Adapted from wesleiwpa/dettato-web, Apache-2.0. See ../NOTICE and ../LICENSE.
 import {loadHCQT,SR,HOP} from './hcqt.js';
 import {notesFromMaps} from './decode.js';
-const W=SR*8, STEP=W/4, PAD=W/2, FW=400, KEYS=88;
+// Experimental: 50% overlap was compared with 75% on two paired examples.
+const W=SR*8, STEP=W/2, PAD=W/2, FW=400, KEYS=88;
 const HEADS=['onset','frame','offset','onset2','frame2','offset2'];
 let loaded;
 async function setup(){

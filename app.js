@@ -141,7 +141,7 @@ async function convert(){
  try{
  for(let i=0;i<files.length;i++){const f=files[i];status(f.name+' を読み込み中…');let data;try{data=await f.arrayBuffer()}catch{throw Error(f.name+' を読み込めません。ファイルが端末に保存されているか確認し、選び直してください。')}
  if(/\.midi?$/i.test(f.name)){let m;try{m=new Midi(data)}catch{throw Error('MIDIを読み込めません。標準MIDI形式で保存し直してください。')}midiTempo??=m.header.tempos[0]?.bpm;
- m.tracks.forEach((tr,j)=>{if(tr.channel!==9)for(const n of tr.notes)pending.push({pitch:n.midi,start:n.time,duration:n.duration,velocity:n.velocity,track:i+':'+j})});continue}
+ m.tracks.forEach((tr,j)=>{if(tr.channel!==9)for(const n of tr.notes)pending.push({pitch:n.midi,start:n.time,duration:n.duration,velocity:n.velocity,track:i+':'+j+':'+(tr.name||'')})});continue}
  status(f.name+' の音声を開いています…');
  let audio;try{const decoder=new OfflineAudioContext(1,1,22050);audio=await decoder.decodeAudioData(data)}catch{throw Error(f.name+' を再生できません。MP3またはPCM WAVで書き出し直してください。')}
  status(f.name+' の音声を採譜用に準備しています…');
@@ -151,7 +151,7 @@ async function convert(){
  let found;
  if(el('method').value==='dettato'){
   status('dettatoのモデルを準備中…初回は約80MBを読み込みます。端末によっては採譜に長時間かかります。');
-  try{found=await new Promise((resolve,reject)=>{const worker=new Worker('./dettato/js/worker.js',{type:'module'});worker.onmessage=event=>{if(event.data.error){worker.terminate();reject(Error(event.data.error))}else if(event.data.notes){worker.terminate();resolve(event.data.notes)}else report(event.data.progress)};worker.onerror=error=>{worker.terminate();reject(error)};worker.postMessage(mono.buffer,[mono.buffer]);})}catch(error){throw Error('dettatoでの採譜に失敗しました。ページを開き直すか、標準のAI採譜をお試しください。')}
+  try{found=await new Promise((resolve,reject)=>{const worker=new Worker('./dettato/js/worker.js?v=20261216-fast1',{type:'module'});worker.onmessage=event=>{if(event.data.error){worker.terminate();reject(Error(event.data.error))}else if(event.data.notes){worker.terminate();resolve(event.data.notes)}else report(event.data.progress)};worker.onerror=error=>{worker.terminate();reject(error)};worker.postMessage(mono.buffer,[mono.buffer]);})}catch(error){throw Error('dettatoでの採譜に失敗しました。ページを開き直すか、標準のAI採譜をお試しください。')}
  }else found=await analyzeSamples(mono,+el('sense').value/100,report,el('method').value);
  for(const n of found)pending.push({...n,track:f.name});
  }if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');notes=pending;sourceKey=key;sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));render();
