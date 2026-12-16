@@ -49,19 +49,23 @@ async function play(events){
  const timeline=[];
  for(const event of events){timeline.push({time:event.start,on:true,event});timeline.push({time:event.start+event.duration,on:false,event});}
  timeline.sort((a,b)=>a.time-b.time||Number(a.on)-Number(b.on));
- const start=ctx.currentTime+.07;let cursor=0;
+ let start=ctx.currentTime+.2;let cursor=0;
  status('試聴中');
  function tick(){
   if(id!==playId)return;
-  while(cursor<timeline.length && start+timeline[cursor].time<=ctx.currentTime+.025){
+  // Shift the shared clock forward when a busy browser misses a deadline.
+  // Every part keeps its position relative to that clock.
+  const now=ctx.currentTime;
+  if(cursor<timeline.length && start+timeline[cursor].time<now)start+=now-(start+timeline[cursor].time)+.05;
+  while(cursor<timeline.length && start+timeline[cursor].time<=now+.025){
    const item=timeline[cursor++],event=item.event,key=event.voiceKey,channel=instrumentChannel(key);
    if(item.on){
     const name=voiceInstruments.get(key),pitch=midiPitch(name,event.pitch),velocity=Math.max(1,Math.min(127,Math.round(event.velocity*127)));
-    synth.noteOn(channel,pitch,velocity,{time:Math.max(ctx.currentTime,start+item.time)});
+    synth.noteOn(channel,pitch,velocity,{time:start+item.time});
     activeNotes.set(key,{pitch:event.pitch,playingPitch:pitch,velocity});
    }else{
     const active=activeNotes.get(key);
-    if(active){synth.noteOff(channel,active.playingPitch,{time:Math.max(ctx.currentTime,start+item.time)});activeNotes.delete(key);}
+    if(active){synth.noteOff(channel,active.playingPitch,{time:start+item.time});activeNotes.delete(key);}
    }
   }
   if(cursor<timeline.length)setTimeout(tick,15);else status('試聴が終わりました。');
