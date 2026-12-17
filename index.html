@@ -56,6 +56,7 @@
 <div class="tools">
 <button id="play">全パートを試聴</button>
 <button id="stop">停止</button>
+<button id="save-all">全パートのMML保存</button>
 <button id="rebalance" hidden>音を保って文字数を調整</button></div>
 <div class="transport">
 <button disabled id="pause">一時停止</button>
@@ -64,7 +65,8 @@
 </div>
 <p id="rebalance-hint" hidden>同じ楽器・音量のパートへ音を移します。音程・開始位置・長さは変えません。設定を反映すると元の配置に戻ります。</p>
 <p>各パートの楽器は試聴中にも切り替えられます。楽器音は汎用のサウンドフォントによる近似で、マビモバの音色とは異なります。MMLを楽譜の対応するパートに貼り付けてください。</p>
+<p>全パートのMML保存では、表示中の各パートを順番にカンマで区切り、1つの .mml ファイルにまとめます。ゲーム内には各欄から個別にコピーしてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js"></script>
-<script defer id="app-script" src="./app.js?v=20261217-clear6"></script>
+<script defer id="app-script" src="./app.js?v=20261217-save7"></script>
 </html>

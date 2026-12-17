@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 // Run after building dist. Requires playwright-core and installed Google Chrome.
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
@@ -71,6 +72,15 @@ try{
  await page.selectOption('#all-instruments','ピアノ');
  assert.deepEqual(await instruments(),Array(3).fill('ピアノ'));
  assert.deepEqual(await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value)),parts);
+ async function checkDownload(expected){
+  const ready=page.waitForEvent('download');
+  await page.locator('#save-all').tap();
+  const download=await ready;
+  assert.equal(download.suggestedFilename(),'erinn-all.mml');
+  assert.equal(await readFile(await download.path(),'utf8'),'MML@'+expected.join(',')+';');
+  console.log('PASS full MML download',expected.length);
+ }
+ await checkDownload(parts);
  const notes=parts.flatMap(s=>parseMML(s));
  for(const pitch of [64,69])assert(notes.some(n=>n.pitch===pitch&&n.start<.1&&Math.abs(n.duration-2)<.1),JSON.stringify(notes));
  assert(parts.every(s=>s.length<=2400));
@@ -121,6 +131,7 @@ try{
  assert.deepEqual(await instruments(),Array(6).fill('バイオリン'));
  assert.equal(await page.inputValue('#all-instruments'),'バイオリン');
  assert.deepEqual(await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value)),before);
+ await checkDownload(before);
  await page.click('#forget');
  await page.reload();
  assert(await page.locator('#restore').isHidden());

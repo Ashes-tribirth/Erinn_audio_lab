@@ -56,6 +56,14 @@ function select(values,initial){const s=dom('select');for(const v of values)s.ad
 function field(name,control){const l=dom('label',name);l.append(control);return l}
 function action(label,fn){const b=dom('button',label);b.onclick=()=>{try{Promise.resolve(fn()).catch(e=>status(e.message))}catch(e){status(e.message)}};return b}
 function save(bytes,type,name){const u=URL.createObjectURL(new Blob([bytes],{type}));const a=dom('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}
+el('save-all').onclick=()=>{
+ const parts=voices.slice(0,appliedParts).map(v=>v.mml);
+ if(!parts.some(Boolean)){status('保存できる音符がありません。');return}
+ try{
+  save('MML@'+parts.join(',')+';','text/plain;charset=utf-8','erinn-all.mml');
+  status(parts.some(m=>m.length>2400)?'全パートの保存を開始しました。2,400文字を超えるパートも省略せず含めています。':'全パートのMML保存を開始しました。');
+ }catch{status('全パートを保存できませんでした。各パートのMML保存をお試しください。')}
+};
 function render(){
  scoreRevision++;stop();
  playBpm=Number(el('tempo').value)||sourceBpm;
