@@ -1,5 +1,4 @@
-import * as tf from "@tensorflow/tfjs";
-import {setWasmPaths} from "@tensorflow/tfjs-backend-wasm";
+let tf;
 
 const RATE = 22050;
 const WINDOW = 43844; // Spotify model's fixed input size
@@ -12,7 +11,9 @@ let pendingModel;
 
 async function loadModel() {
   const directory = new URL("./model/", location.href).href;
-  setWasmPaths(directory);
+  const runtime = await import('./pitch-runtime.js');
+  tf = runtime.tf;
+  runtime.setWasmPaths(directory);
   // Safari and devices without compatible WASM kernels can use WebGL or JS.
   for (const backend of ["wasm", "webgl", "cpu"]) {
     try {
@@ -156,8 +157,19 @@ async function spectral(samples,sensitivity,progress) {
   const window=Float32Array.from(re,(_,i)=>.5-.5*Math.cos(2*Math.PI*i/size));
   const active=new Map(), out=[];
   function close(pitch,note,time) {
-    if(time-note.start>=.065) out.push({pitch,start:note.start,duration:time-note.start,velocity:Math.min(1,note.peak/180)});
     active.delete(pitch);
+    if(time-note.start<.065) return;
+    // Centered FFT windows can hear a tone before its attack and after
+    // release. Trim only sustained, exact zeros, never quiet tails.
+    const first=Math.round(note.start*RATE), end=Math.round(time*RATE);
+    let left=first, right=end;
+    while(left<right && samples[left]===0) left++;
+    while(right>left && samples[right-1]===0) right--;
+    if(left===right) return;
+    const minSilence=Math.ceil(.005*RATE);
+    const start=left-first>=minSilence ? left/RATE : note.start;
+    const stop=end-right>=minSilence ? right/RATE : time;
+    out.push({pitch,start,duration:stop-start,velocity:Math.min(1,note.peak/180)});
   }
   for(let center=0;center<samples.length;center+=hop) {
     powerSpectrum(samples,center,re,im,window,power);

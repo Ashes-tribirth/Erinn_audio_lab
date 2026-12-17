@@ -11,3 +11,16 @@ const incompatible=rebalanceScore(before,120,3,['リュート','フルート','�
 const emptyVolume=rebalanceScore(before,120,3,['リュート','リュート','リュート'],2400,[12,5,5]);assert.equal(emptyVolume.moved,0);
 const altered=before.map((v,i)=>i===1?{...v,mml:'T120V5R1'}:v);const vol=rebalanceScore(altered,120,2,['リュート','リュート']);assert.equal(vol.moved,0);
 console.log('PASS lossless regroup, 2400 limit, identical instruments and volumes, pitch/timing preservation');
+
+// Only the last note fits the destination without another octave change.
+const edge = [
+  {mml:'T120V12O4'+'C'.repeat(2390)+'O7D'},
+  {mml:'T120V12RO7'+'C'.repeat(2389)+'R'}
+];
+assert.deepEqual(edge.map(v=>v.mml.length),[2402,2400]);
+const fit = rebalanceScore(edge,120,2,['リュート','リュート']);
+assert.equal(fit.moved,1);
+assert.equal(fit.overLimit,false);
+assert.deepEqual(fit.voices.slice(0,2).map(v=>v.mml.length),[2400,2400]);
+assert.deepEqual(events(fit.voices.slice(0,2)),events(edge));
+console.log('PASS fitting the last eligible note into a trailing rest');

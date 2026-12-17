@@ -79,13 +79,23 @@ function stop(){
  showPosition(0);
 }
 stop();
+function pauseAtCurrentTime(message){
+ if(running)position=Math.min(duration,Math.max(position,ctx.currentTime-origin));
+ silence();
+ dragging=false;
+ showPosition(position);
+ pause.disabled=seek.disabled=false;
+ pause.textContent='再開';
+ status(message);
+}
+function pauseIfInterrupted(){
+ if(ctx.state==='running')return false;
+ pauseAtCurrentTime('音声が中断されました。「再開」を押してください。');
+ return true;
+}
 pause.onclick=()=>{
  if(!running){restart();return}
- position=Math.min(duration,Math.max(position,ctx.currentTime-origin));
- silence();
- showPosition(position);
- pause.textContent='再開';
- status('一時停止中');
+ pauseAtCurrentTime('一時停止中');
 };
 // Keep the slider under direct user control until the drag commits.
 seek.oninput=()=>{dragging=true;showPosition(Number(seek.value))};
@@ -134,7 +144,7 @@ async function startFromPosition(){
  if(ctx.state!=='running')throw Error('音声が停止中です。音量や他のアプリを確認し、もう一度お試しください。');
  status('楽器音源を読み込み中…');
  await prepareSynth();
- if(id!==playId)return;
+ if(id!==playId || pauseIfInterrupted())return;
  for(const event of events){const key=event.voiceKey;if(!voiceInstruments.has(key))voiceInstruments.set(key,'リュート');}
  for(const key of new Set(events.map(event=>event.voiceKey)))configureChannel(instrumentChannel(key),voiceInstruments.get(key));
  const timeline=[];
@@ -151,7 +161,7 @@ async function startFromPosition(){
  pause.textContent='一時停止';
  status(usingFallback?'試聴中（軽量音源）':'試聴中');
  function tick(){
-  if(id!==playId)return;
+  if(id!==playId || pauseIfInterrupted())return;
   // Never shift the shared clock: that would stretch the song after a stall.
   const now=ctx.currentTime;
   if(!dragging && now-updated>=.1){

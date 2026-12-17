@@ -23,6 +23,14 @@ let files = [], notes = [], voices = [], urls = [];
 let sourceBpm = 120, playBpm = 120, sourceKey = '';
 function voiceKey(player,index){return player+':'+index}
 let scoreRevision=0, appliedParts=3;
+const marker='erinn:analysis';
+let interrupted=false;
+try{
+ interrupted=sessionStorage.getItem(marker)==='dettato';
+ sessionStorage.removeItem(marker);
+}catch{}
+if(interrupted)el('method').value='ai';
+el('switch-spectral').onclick=()=>{el('method').value='spectral';el('rebuild').click()};
 el('switch-ai').onclick=()=>{el('method').value='ai';el('rebuild').click()};
 const dom=(tag,content)=>{const node=document.createElement(tag);if(content!=null)node.textContent=content;return node};
 function select(values,initial){const s=dom('select');for(const v of values)s.add(new Option(v,v));s.value=initial;return s}
@@ -77,7 +85,7 @@ function renderVoices(){
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
 async function convert(){
  if(!files.length)throw Error('先に音源を選んでください。');
- el('switch-ai').hidden=true;stop();
+ el('switch-spectral').hidden=el('switch-ai').hidden=true;stop();
  const key=el('method').value+el('sense').value;if(notes.length&&sourceKey===key){render();return}
  const pending=[];let midiTempo,activeClient;el('progress').hidden=false;el('progress').value=0;el('result').hidden=true;
  for(const id of ['files','rebuild','method','sense','restore'])el(id).disabled=true;
@@ -85,6 +93,7 @@ async function convert(){
  for(let i=0;i<files.length;i++){const f=files[i];let analysisStarted,downloadStarted;
  const report=v=>{if(!Number.isFinite(v))return;analysisStarted??=performance.now();el('progress').value=v;const eta=remainingText(v,1,(performance.now()-analysisStarted)/1000);status(v===0&&el('method').value==='ai'?f.name+' のAIモデルを準備中…':f.name+' を採譜中　'+Math.round(v*100)+'%（'+eta+'）')};
  if(!/\.midi?$/i.test(f.name)&&el('method').value==='dettato'){
+  try{sessionStorage.setItem(marker,'dettato')}catch{}
   status('AIモデルを準備中…');
   activeClient=createDettatoClient(result=>{if(result.download){const {loaded,total}=result.download;downloadStarted??=performance.now();if(total>0)el('progress').value=Math.min(1,loaded/total);else el('progress').removeAttribute('value');status('AIモデルを読み込み中　'+(total>0?Math.round(loaded/total*100)+'%（'+remainingText(loaded,total,(performance.now()-downloadStarted)/1000)+'）':'残り時間を計算できません'))}else if(result.stage){if(result.stage==='音の解析を開始します…')analysisStarted=performance.now();el('progress').removeAttribute('value');status(result.stage)}else if(Number.isFinite(result.progress))report(result.progress)});
   const cancel=el('cancel-ai');
@@ -109,9 +118,13 @@ async function convert(){
  for(const n of found)pending.push({...n,track});
  }if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');notes=pending;sourceKey=key;sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));render();
  }catch(error){
-  if(el('method').value==='dettato')el('switch-ai').hidden=false;
+  if(files.some(f=>!/[.]midi?$/i.test(f.name))){
+   el('switch-ai').hidden=el('method').value!=='dettato';
+   el('switch-spectral').hidden=el('method').value==='spectral';
+  }
   throw error;
- }finally{el('cancel-ai').hidden=true;activeClient?.close();el('progress').hidden=true;for(const id of ['files','rebuild','method','sense','restore'])el(id).disabled=false}
+ }finally{try{sessionStorage.removeItem(marker)}catch{}
+ el('cancel-ai').hidden=true;activeClient?.close();el('progress').hidden=true;for(const id of ['files','rebuild','method','sense','restore'])el(id).disabled=false}
 }
 async function choose(list){scoreRevision++;stop();voiceInstruments.clear();voiceVolumes.clear();for(const u of urls)URL.revokeObjectURL(u);urls=[];files=list;notes=[];voices=[];el('original').replaceChildren();el('result').hidden=true;for(const f of files)original(f);await convert()}
 el('files').onchange=()=>{const selected=[...el('files').files];el('files').value='';if(selected.length)choose(selected).catch(e=>status(e.message))};
@@ -163,7 +176,7 @@ restore.onclick=()=>{
  stop();scoreRevision++;
  for(const u of urls)URL.revokeObjectURL(u);
  urls=[];files=[];notes=[];sourceKey='';
- el('original').replaceChildren();el('switch-ai').hidden=true;
+ el('original').replaceChildren();el('switch-spectral').hidden=el('switch-ai').hidden=true;
  voices=draft.voices;appliedParts=draft.parts;playBpm=draft.bpm;
  el('parts').value=String(appliedParts);el('tempo').value='';
  voices.forEach(({index})=>{
@@ -176,4 +189,4 @@ try{auto.checked=localStorage.getItem('erinn:auto')==='1'}catch{}
 if(readDraft())restore.hidden=forget.hidden=false;
 
 const bootstrap=window.__erinnBootstrap;
-if(bootstrap){bootstrap.ready=true;el('retry-app').hidden=true;const pending=bootstrap.files;bootstrap.files=null;if(pending&&pending.length)choose(pending).catch(e=>status(e.message));else status('音源を選んでください。')}
+if(bootstrap){bootstrap.ready=true;el('retry-app').hidden=true;const pending=bootstrap.files;bootstrap.files=null;if(pending&&pending.length)choose(pending).catch(e=>status(e.message));else status(interrupted?'前回の精密採譜が中断されました。標準AIに切り替えました。音源を選び直してください。':'音源を選んでください。')}

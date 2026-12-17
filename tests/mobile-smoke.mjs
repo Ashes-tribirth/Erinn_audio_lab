@@ -93,10 +93,13 @@ try{
   await page.locator('#stop').tap();
   await measure(v=>v<.00001);
  }
+ const hasRuntime=()=>page.evaluate(()=>performance.getEntriesByType('resource').some(r=>r.name.endsWith('/pitch-runtime.js')));
+ assert.equal(await hasRuntime(),false);
  await page.selectOption('#method','ai');
  await page.locator('#rebuild').click();
  await page.locator('#result').waitFor({state:'visible'});
  assert(await page.locator('#voices textarea').first().inputValue());
+ assert.equal(await hasRuntime(),true);
  await page.check('#autosave');
  const before=await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value));
  await page.reload();
@@ -106,6 +109,23 @@ try{
  await page.reload();
  assert(await page.locator('#restore').isHidden());
  console.log('PASS draft reload and deletion');
+ // A fresh tab simulates the marker left behind by a terminated analysis.
+ const recovery=await page.context().newPage();
+ recovery.on('pageerror',e=>errors.push(e.message));
+ try{
+  await recovery.goto('http://127.0.0.1:'+port);
+  await recovery.waitForFunction(()=>window.__erinnBootstrap?.ready);
+  await recovery.evaluate(()=>sessionStorage.setItem('erinn:analysis','dettato'));
+  await recovery.reload();
+  await recovery.waitForFunction(()=>window.__erinnBootstrap?.ready);
+  assert.match(await recovery.locator('#status').innerText(),/中断/);
+  assert.equal(await recovery.locator('#method').inputValue(),'ai');
+  assert.equal(await recovery.evaluate(()=>sessionStorage.getItem('erinn:analysis')),null);
+  await recovery.reload();
+  await recovery.waitForFunction(()=>window.__erinnBootstrap?.ready);
+  assert.doesNotMatch(await recovery.locator('#status').innerText(),/中断/);
+  console.log('PASS interrupted dettato reload and one-time recovery message');
+ }finally{await recovery.close()}
  assert.deepEqual(errors,[]);
 }finally{
  server.kill();

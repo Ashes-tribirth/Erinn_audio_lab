@@ -363,13 +363,18 @@ export function rebalanceScore(score, bpm, partCount, instruments, limit=2400, v
         const amounts=[...new Set([1,...[64,32,16,8,4,2].map(n=>Math.ceil(eligible.length/n)),Math.ceil(eligible.length*3/4),eligible.length])];
         for(const amount of amounts){
           if(best && best.improvement>=overflow)break;
-          const selected=new Set(eligible.slice(0,amount));
-          const from={...parts[src],events:parts[src].events.filter(n=>!selected.has(n))};
-          const to={...parts[dst],events:[...parts[dst].events,...selected].sort((a,b)=>a.start-b.start||a.pitch-b.pitch)};
-          const a=render(from),b=render(to);
-          if(b.length>limit||a.length>=mmls[src].length)continue;
-          const improvement=overflow-Math.max(0,a.length-limit);
-          if(improvement>0&&(!best||improvement>best.improvement))best={src,dst,from,to,a,b,amount,improvement};
+          // A trailing rest can accept notes that cost too much at the front.
+          const last=eligible.length-amount;
+          for(const offset of last ? [0,last] : [0]){
+            if(best && best.improvement>=overflow)break;
+            const selected=new Set(eligible.slice(offset,offset+amount));
+            const from={...parts[src],events:parts[src].events.filter(n=>!selected.has(n))};
+            const to={...parts[dst],events:[...parts[dst].events,...selected].sort((a,b)=>a.start-b.start||a.pitch-b.pitch)};
+            const a=render(from),b=render(to);
+            if(b.length>limit||a.length>=mmls[src].length)continue;
+            const improvement=overflow-Math.max(0,a.length-limit);
+            if(improvement>0&&(!best||improvement>best.improvement))best={src,dst,from,to,a,b,amount,improvement};
+          }
         }
       }
     }
