@@ -14,4 +14,21 @@ function decode(repeated){
 const held=decode(false),repeated=decode(true);
 assert.equal(held.length,1);assert(held[0].duration>2.9);
 assert.equal(repeated.length,6);
-console.log('PASS held note and repeated attacks');
+// A repeated pitch starts on the attack frame, not one nominal frame before
+// the detector confirms the peak. Test both silence and end-of-stream release.
+for(const step of [.01, .016, 256/22050]) for(const silence of [0,8]){
+ const out=[],decoder=noteDecoder(.3,out),energy=new Float32Array(88),attack=new Float32Array(88);
+ for(let i=0;i<60+silence;i++){
+  energy[39]=i<60?.85:0;
+  attack[39]=i===0||i===30?.9:0;
+  decoder.frame(i*step,energy,attack,0);
+ }
+ decoder.flush((60+silence)*step);
+ assert.equal(out.length,2);
+ for(const [i,note] of out.entries()){
+  assert.equal(note.pitch,60);
+  assert(Math.abs(note.start-i*30*step)<1e-9);
+  assert(Math.abs(note.duration-30*step)<1e-9);
+ }
+}
+console.log('PASS held note, repeated attacks and frame-dependent timing');

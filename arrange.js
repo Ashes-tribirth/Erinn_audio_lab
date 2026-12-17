@@ -233,12 +233,20 @@ function optimizedParts(ticks,def,symbol){
  while(ticks>0){const entry=table[ticks];parts.push(entry.len);ticks-=entry.size;}
  return parts;
 }
+// Bound the cache to short durations and the fixed set of pitch spellings.
+const compactTokens=new Map();
+function compactToken(symbol,ticks,def){
+ const key=def+':'+symbol+':'+ticks;
+ if(ticks<=192 && compactTokens.has(key))return compactTokens.get(key);
+ const token=optimizedParts(ticks,def,symbol).map(len=>
+  symbol+(len.replace('.','')===def?len.replace(def,''):len)
+ ).join(symbol==='R'?'':'&');
+ if(ticks<=192)compactTokens.set(key,token);
+ return token;
+}
 function encodeCompact(v,start,end,bpm,def){
  let result='T'+bpm+'V'+clamp(Math.round(v.volume),0,15)+(def==='4'?'':'L'+def),cursor=start,octave=null;
- function emit(symbol,ticks){let tie=false;for(const len of optimizedParts(ticks,def,symbol)){
-  const suffix=len.replace('.','')===def?len.replace(def,''):len;
-  result+=(tie&&symbol!=='R'?'&':'')+symbol+suffix;tie=true;
- }}
+ function emit(symbol,ticks){result+=compactToken(symbol,ticks,def)}
  for(let i=firstOverlap(v.events,start);i<v.events.length;i++){
   const n=v.events[i];if(n.start>=end)break;
   if(n.start>cursor)emit('R',n.start-cursor);
@@ -322,12 +330,18 @@ export function rebalanceScore(score, bpm, partCount, instruments, limit=2400, v
     let best=null;
     for(let src=0;src<partCount;src++) {
       const overflow=mmls[src].length-limit;if(overflow<=0)continue;
+      // A move cannot remove more than this source's remaining overflow.
+      const tried=new Set();
       for(let dst=0;dst<partCount;dst++) {
+        if(best && best.improvement>=overflow)break;
         if(src===dst||parts[src].instrument!==parts[dst].instrument||parts[src].volume!==parts[dst].volume)continue;
+        if(tried.has(mmls[dst]))continue;
+        tried.add(mmls[dst]);
         const eligible=parts[src].events.filter(n=>{const at=firstOverlap(parts[dst].events,n.start);return at===parts[dst].events.length||parts[dst].events[at].start>=n.end;});
         if(!eligible.length)continue;
         const amounts=[...new Set([1,...[64,32,16,8,4,2].map(n=>Math.ceil(eligible.length/n)),Math.ceil(eligible.length*3/4),eligible.length])];
         for(const amount of amounts){
+          if(best && best.improvement>=overflow)break;
           const selected=new Set(eligible.slice(0,amount));
           const from={...parts[src],events:parts[src].events.filter(n=>!selected.has(n))};
           const to={...parts[dst],events:[...parts[dst].events,...selected].sort((a,b)=>a.start-b.start||a.pitch-b.pitch)};

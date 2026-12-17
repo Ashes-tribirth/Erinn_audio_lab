@@ -23,6 +23,8 @@ jobs:
       - run: sh dettato/download-assets.sh
       - run: sh soundfont/download.sh
       - run: npm run build
+      - run: npm install --no-save --package-lock=false --ignore-scripts playwright-core@1.51.1
+      - run: node tests/mobile-smoke.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

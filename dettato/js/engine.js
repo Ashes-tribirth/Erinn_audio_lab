@@ -34,32 +34,36 @@ export async function transcribe(samples,progress=()=>{},report=()=>{},download=
  if(!(samples instanceof Float32Array)||!samples.length)throw Error('音声データが空です。');
  const {ort,front,session}=await prepare(report,download);
  report('音の解析を開始します…');
- const n=samples.length,T=Math.ceil(n/SR/.02);
- const maps=new Float32Array(6*T*KEYS),weights=new Float32Array(T);
+ const n=samples.length,T=Math.ceil(n/(SR*.02));
+ const maps=new Float32Array(6*T*KEYS),weights=new Float32Array(FW/2);
  const audioWindow=new Float32Array(W);
- const starts=[];for(let s=0;s<=n+PAD;s+=STEP)starts.push(s);
+ // Every frame receives two Hann weights, repeated every half-window.
+ const count=Math.ceil((n+PAD)/STEP);
  const hann=Float32Array.from({length:FW},(_,i)=>.5-.5*Math.cos(2*Math.PI*(i+1)/(FW+1)));
- for(let i=0;i<starts.length;i++){
-  const start=starts[i],features=front.hcqt.compute(fillAudioWindow(audioWindow,samples,start,PAD));
+ for(let f=0;f<weights.length;f++)weights[f]=hann[f]+hann[f+weights.length];
+ for(let i=0;i<count;i++){
+  const start=i*STEP,features=front.hcqt.compute(fillAudioWindow(audioWindow,samples,start,PAD));
   const globalStart=Math.round(start/(SR*.02))-PAD/SR/.02;
   const a=Math.max(0,globalStart),b=Math.min(T,globalStart+FW);
   if(b<=a)continue;
   const input=new ort.Tensor('float32',features,[1,front.meta.n_channels,Math.floor(W/HOP),front.meta.n_bins]);
   let output;
   try{output=await session.run({hcqt:input});}catch(error){throw new Error('AIによる音の解析中に失敗しました。端末の空きメモリや通信状態を確認してください。',{cause:error})}
-  const values=output.logits.data;
+  finally{input.dispose()}
+  try{
+   const values=output.logits.data;
   for(let f=a;f<b;f++){
    const index=f-globalStart,weight=hann[index];
    for(let j=0;j<6;j++){
     const src=(j*FW+index)*KEYS,dst=(j*T+f)*KEYS;
     for(let k=0;k<KEYS;k++)maps[dst+k]+=weight/(1+Math.exp(-values[src+k]));
    }
-   weights[f]+=weight;
+
   }
-  input.dispose();output.logits.dispose();
-  progress((i+1)/starts.length);await new Promise(resolve=>setTimeout(resolve,0));
+  }finally{for(const tensor of Object.values(output))tensor.dispose()}
+  progress((i+1)/count);await new Promise(resolve=>setTimeout(resolve,0));
  }
- for(let f=0;f<T;f++)for(let j=0;j<6;j++)for(let k=0;k<KEYS;k++)maps[(j*T+f)*KEYS+k]/=Math.max(weights[f],1e-6);
+ for(let f=0;f<T;f++)for(let j=0;j<6;j++)for(let k=0;k<KEYS;k++)maps[(j*T+f)*KEYS+k]/=weights[f%weights.length];
  const decoded={};HEADS.forEach((key,j)=>decoded[key]=maps.subarray(j*T*KEYS,(j+1)*T*KEYS));
  return notesFromMaps(decoded,T,front.meta.hop_out,front.meta.thresholds).map(n=>({pitch:n.pitch,start:Math.max(0,n.onset),duration:n.offset-n.onset,velocity:n.conf}));
 }

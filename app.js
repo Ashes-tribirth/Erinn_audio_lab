@@ -24,7 +24,8 @@ function changeVoice(key,name){
  configureChannel(channel,name);
  if(active){active.playingPitch=midiPitch(name,active.pitch);synth.noteOn(channel,active.playingPitch,active.velocity)}
 }
-let scoreRevision=0;
+let scoreRevision=0, appliedParts=3;
+el('switch-ai').onclick=()=>{el('method').value='ai';el('rebuild').click()};
 let ctx,synth,synthPromise,workletPromise,soundfontBytes,usingFallback=false,files=[],notes=[],voices=[],sourceBpm=120,playBpm=120,urls=[],sourceKey='',playId=0;
 async function prepareSynth(){
  if(synth)return synth;
@@ -66,9 +67,11 @@ async function play(events){
  if(!events.length){status('音量が0のため音が鳴りません。パートの音量を確認してください。');return;}
  const id=playId;
  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+ for(const player of el('original').querySelectorAll('audio'))player.pause();
  ctx ||= new (window.AudioContext||window.webkitAudioContext)();
  status('音声の準備中…');
  let timer;try{await Promise.race([ctx.resume(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('音声を開始できませんでした。消音設定と音量を確認し、もう一度お試しください。')),5000)})])}finally{clearTimeout(timer)}
+ if(id!==playId)return;
  if(ctx.state!=='running')throw Error('音声が停止中です。音量や他のアプリを確認し、もう一度お試しください。');
  status('楽器音源を読み込み中…');
  await prepareSynth();
@@ -108,18 +111,19 @@ function render(){
  scoreRevision++;stop();
  playBpm=Number(el('tempo').value)||sourceBpm;
  if(playBpm<32||playBpm>255)throw Error('テンポは32〜255の範囲で設定してください。');
- voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),Number(el('parts').value));
+ appliedParts=Number(el('parts').value);
+ voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),appliedParts);
  renderVoices();
 }
 function updateRebalanceVisibility(){
- const show=Number(el('parts').value)>1&&voices.some(voice=>voice.mml.length>2400);
+ const show=appliedParts>1&&voices.some(voice=>voice.mml.length>2400);
  el('rebalance').hidden=!show;el('rebalance-hint').hidden=!show;
 }
 function renderVoices(){
  el('voices').replaceChildren();
  el('summary').textContent=notes.length+'音を採譜 ／ 元テンポ '+sourceBpm+' BPM';
  let tooLong=false,rangeProblem=false;
- for(const voice of voices){
+ for(const voice of voices.slice(0,appliedParts)){
   const box=dom('div');box.className='voice';
   const ta=dom('textarea');ta.readOnly=true;ta.value=voice.mml;
   const label=voice.index===0?'メロディ':'和音'+voice.index;
@@ -150,15 +154,19 @@ function renderVoices(){
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
 async function convert(){
  if(!files.length)throw Error('先に音源を選んでください。');
+ el('switch-ai').hidden=true;stop();
  const key=el('method').value+el('sense').value;if(notes.length&&sourceKey===key){render();return}
  const pending=[];let midiTempo,activeClient;el('progress').hidden=false;el('progress').value=0;el('result').hidden=true;
- for(const id of ['files','rebuild'])el(id).disabled=true;
+ for(const id of ['files','rebuild','method','sense'])el(id).disabled=true;
  try{
  for(let i=0;i<files.length;i++){const f=files[i];let analysisStarted,downloadStarted;
  const report=v=>{if(!Number.isFinite(v))return;analysisStarted??=performance.now();el('progress').value=v;const eta=remainingText(v,1,(performance.now()-analysisStarted)/1000);status(v===0&&el('method').value==='ai'?f.name+' のAIモデルを準備中…':f.name+' を採譜中　'+Math.round(v*100)+'%（'+eta+'）')};
  if(!/\.midi?$/i.test(f.name)&&el('method').value==='dettato'){
   status('AIモデルを準備中…');
   activeClient=createDettatoClient(result=>{if(result.download){const {loaded,total}=result.download;downloadStarted??=performance.now();if(total>0)el('progress').value=Math.min(1,loaded/total);else el('progress').removeAttribute('value');status('AIモデルを読み込み中　'+(total>0?Math.round(loaded/total*100)+'%（'+remainingText(loaded,total,(performance.now()-downloadStarted)/1000)+'）':'残り時間を計算できません'))}else if(result.stage){if(result.stage==='音の解析を開始します…')analysisStarted=performance.now();el('progress').removeAttribute('value');status(result.stage)}else if(Number.isFinite(result.progress))report(result.progress)});
+  const cancel=el('cancel-ai');
+  cancel.hidden=false;
+  cancel.onclick=()=>{activeClient?.close();cancel.hidden=true};
   await activeClient.prepare();
  }
  status(f.name+' を読み込み中…');let data;try{data=await f.arrayBuffer()}catch{throw Error(f.name+' を読み込めません。ファイルが端末に保存されているか確認し、選び直してください。')}
@@ -177,11 +185,14 @@ async function convert(){
  status(f.name+' を採譜中…');
  let found;
  if(el('method').value==='dettato'){
-  found=await activeClient.transcribe(mono);activeClient.close();activeClient=null;
+  found=await activeClient.transcribe(mono);activeClient.close();activeClient=null;el('cancel-ai').hidden=true;
  }else found=await analyzeSamples(mono,+el('sense').value/100,report,el('method').value);
  for(const n of found)pending.push({...n,track:f.name});
  }if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');notes=pending;sourceKey=key;sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));render();
- }finally{activeClient?.close();el('progress').hidden=true;for(const id of ['files','rebuild'])el(id).disabled=false}
+ }catch(error){
+  if(el('method').value==='dettato')el('switch-ai').hidden=false;
+  throw error;
+ }finally{el('cancel-ai').hidden=true;activeClient?.close();el('progress').hidden=true;for(const id of ['files','rebuild','method','sense'])el(id).disabled=false}
 }
 async function choose(list){scoreRevision++;stop();voiceInstruments.clear();voiceVolumes.clear();for(const u of urls)URL.revokeObjectURL(u);urls=[];files=list;notes=[];voices=[];el('original').replaceChildren();el('result').hidden=true;for(const f of files)original(f);await convert()}
 el('files').onchange=()=>{const selected=[...el('files').files];el('files').value='';if(selected.length)choose(selected).catch(e=>status(e.message))};
@@ -190,7 +201,7 @@ function regroupInWorker(data){
   let worker,timer;
   const finish=(error,result)=>{clearTimeout(timer);if(worker)worker.terminate();error?reject(error):resolve(result)};
   try{
-   worker=new Worker('./rebalance-worker.js?v=20261216-regroup1');
+   worker=new Worker('./rebalance-worker.js?v=20261217-mobile2');
    worker.onmessage=event=>event.data.error?finish(Error(event.data.error)):finish(null,event.data.result);
    worker.onerror=()=>finish(Error('worker unavailable'));
    timer=setTimeout(()=>finish(Error('worker timed out')),30000);
@@ -200,7 +211,7 @@ function regroupInWorker(data){
 }
 el('rebalance').onclick=async()=>{
  stop();const revision=scoreRevision,button=el('rebalance');button.disabled=true;status('音符を保ったままパートを調整中…');
- const data={voices:voices.map(v=>({...v})),bpm:Math.round(playBpm),partCount:Number(el('parts').value),instruments:voices.map(v=>voiceInstruments.get(voiceKey(0,v.index))||'リュート'),volumes:voices.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)};
+ const data={voices:voices.map(v=>({...v})),bpm:Math.round(playBpm),partCount:appliedParts,instruments:voices.map(v=>voiceInstruments.get(voiceKey(0,v.index))||'リュート'),volumes:voices.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)};
  try{
   let result;try{result=await regroupInWorker(data)}catch{if(revision!==scoreRevision)return;await new Promise(resolve=>setTimeout(resolve,0));if(revision!==scoreRevision)return;result=rebalanceScore(data.voices,data.bpm,data.partCount,data.instruments,2400,data.volumes)}
   if(revision!==scoreRevision)return;

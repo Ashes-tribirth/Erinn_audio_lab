@@ -37,6 +37,9 @@ export function noteDecoder(sensitivity, out) {
   const voices = Array.from({length:PITCH_COUNT}, () => ({
     start:null, last:0, peak:0, prev:0, before:0, attackPeak:0
   }));
+  // The detected peak belongs to the previous frame. Use actual timestamps
+  // across window boundaries instead of assuming a fixed 12 ms interval.
+  let previousTime=null, interval=.012;
   const sustain = .41 - .26*sensitivity;
   const attack = .63 - .29*sensitivity;
   function finish(v, pitch, end) {
@@ -49,6 +52,9 @@ export function noteDecoder(sensitivity, out) {
   }
   return {
     frame(time, frames, onsets, offset) {
+      if(previousTime!==null && time>previousTime) interval=time-previousTime;
+      const peakTime=previousTime??time;
+      previousTime=time;
       for (let pitch=0; pitch<PITCH_COUNT; pitch++) {
         const v=voices[pitch], energy=frames[offset+pitch], onset=onsets[offset+pitch];
         const peak = v.prev > attack && v.prev >= v.before && v.prev > onset;
@@ -56,21 +62,21 @@ export function noteDecoder(sensitivity, out) {
         // Require a new attack to be comparable to the original attack, while
         // still allowing true repeated notes when the pitch never drops out.
         if (v.start !== null && peak && v.prev >= v.attackPeak*.75 && time-v.start > .095 && energy >= sustain) {
-          finish(v,pitch,Math.max(v.start,time-.012));
+          finish(v,pitch,Math.max(v.start,peakTime));
         }
         if (energy >= sustain) {
           if (v.start === null && (peak || onset >= attack || energy > sustain+.09)) {
-            v.start = Math.max(0,time-(peak ? .012 : 0));
+            v.start = peak ? peakTime : time;
           }
           if(v.start !== null && time-v.start <= .080) v.attackPeak=Math.max(v.attackPeak,onset,v.prev);
-          v.last=time; v.peak=Math.max(v.peak,energy);
+          if(v.start!==null){v.last=time; v.peak=Math.max(v.peak,energy);}
         } else if (v.start !== null && time-v.last > .046) {
-          finish(v,pitch,v.last+.012);
+          finish(v,pitch,v.last+interval);
         }
         v.before=v.prev; v.prev=onset;
       }
     },
-    flush(end) { voices.forEach((v,i)=>finish(v,i,Math.min(end,v.last+.012))); }
+    flush(end) { voices.forEach((v,i)=>finish(v,i,Math.min(end,v.last+interval))); }
   };
 }
 

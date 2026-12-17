@@ -1,6 +1,6 @@
 // Prepare the model before decoding the song to reduce peak memory use.
 export function createDettatoClient(update,WorkerClass=Worker){
- const worker=new WorkerClass('./dettato/js/worker.js?v=20261217-stall1',{type:'module'});
+ const worker=new WorkerClass('./dettato/js/worker.js?v=20261217-mobile2',{type:'module'});
  let pending=null,closed=false;
  const settle=(error,value)=>{if(!pending)return;const current=pending;pending=null;error?current.reject(error):current.resolve(value)};
  worker.onmessage=event=>{const r=event.data;

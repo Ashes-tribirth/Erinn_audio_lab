@@ -1,0 +1,77 @@
+// Run after building dist. Requires playwright-core and installed Google Chrome.
+import {chromium} from 'playwright-core';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {parseMML} from '../arrange.js';
+
+function chord(){
+ const rate=22050, n=rate*2, bytes=Buffer.alloc(44+2*n);
+ bytes.write('RIFF'); bytes.writeUInt32LE(bytes.length-8,4); bytes.write('WAVEfmt ',8);
+ bytes.writeUInt32LE(16,16); bytes.writeUInt16LE(1,20); bytes.writeUInt16LE(1,22);
+ bytes.writeUInt32LE(rate,24); bytes.writeUInt32LE(rate*2,28);
+ bytes.writeUInt16LE(2,32); bytes.writeUInt16LE(16,34);
+ bytes.write('data',36); bytes.writeUInt32LE(2*n,40);
+ for(let i=0;i<n;i++){
+  const angle=2*Math.PI*i/rate;
+  bytes.writeInt16LE(Math.round(9000*(Math.sin(440*angle)+Math.sin(329.628*angle))),44+i*2);
+ }
+ return bytes;
+}
+
+const server=spawn('python3',['-u','-m','http.server','0','--bind','127.0.0.1','--directory','dist']);
+let browser;
+try{
+ const [line]=await once(server.stdout,'data');
+ const port=String(line).match(/port (\d+)/)[1];
+ browser=await chromium.launch({channel:'chrome'});
+ const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>{
+  const original=AudioNode.prototype.connect;
+  const meters=new Map();
+  AudioNode.prototype.connect=function(target,...args){
+   if(target instanceof AudioDestinationNode){
+    if(!meters.has(target)){
+     const meter=this.context.createAnalyser();
+     original.call(meter,target);
+     meters.set(target,meter);
+    }
+    target=meters.get(target);
+   }
+   return original.call(this,target,...args);
+  };
+  window.readRms=()=>{
+   let max=0;
+   for(const meter of meters.values()){
+    const values=new Float32Array(meter.fftSize);
+    meter.getFloatTimeDomainData(values);
+    max=Math.max(max,Math.sqrt(values.reduce((sum,x)=>sum+x*x,0)/values.length));
+   }
+   return max;
+  };
+ });
+ await page.goto('http://127.0.0.1:'+port);
+ await page.locator('summary').first().click();
+ await page.selectOption('#method','spectral');
+ await page.setInputFiles('#files',{name:'chord.wav',mimeType:'audio/wav',buffer:chord()});
+ await page.locator('#result').waitFor({state:'visible'});
+ const parts=await page.locator('#voices textarea').evaluateAll(nodes=>nodes.map(n=>n.value));
+ const notes=parts.flatMap(s=>parseMML(s));
+ for(const pitch of [64,69])assert(notes.some(n=>n.pitch===pitch&&n.start<.1&&Math.abs(n.duration-2)<.1),JSON.stringify(notes));
+ assert(parts.every(s=>s.length<=2400));
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ const solo=page.locator('#voices .voice').nth(parts.findIndex(Boolean)).getByRole('button',{name:'試聴',exact:true});
+ for(const button of [solo,page.locator('#play')]){
+  await button.tap();
+  const rms=await page.waitForFunction(()=>{const v=window.readRms();return v>.00005&&v});
+  console.log('PASS',await button.innerText(),'RMS',await rms.jsonValue());
+  await page.locator('#stop').tap();
+  await page.waitForFunction(()=>window.readRms()<.00001);
+ }
+ assert.deepEqual(errors,[]);
+}finally{
+ server.kill();
+ await browser?.close();
+}
