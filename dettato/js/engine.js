@@ -2,7 +2,7 @@
 import {loadHCQT,SR,HOP} from './hcqt.js?v=20261216-mobile1';
 import {notesFromMaps} from './decode.js';
 import {fillAudioWindow} from './windows.js';
-import {downloadModel} from './download.js';
+import {downloadModel} from './download.js?v=20261217-stall1';
 // 50% overlap reduces repeated inference; evaluated against 75% on paired
 // synthetic ensemble and vocal examples. This remains an experimental mode.
 const W=SR*8, STEP=W/2, PAD=W/2, FW=400, KEYS=88;

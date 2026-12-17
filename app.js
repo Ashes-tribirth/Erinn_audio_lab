@@ -3,6 +3,7 @@ import {analyzeSamples} from './engine.js';
 import {arrangeScore,rebalanceScore,estimateBpm,parseMML} from './arrange.js';
 import {WorkletSynthesizer} from 'spessasynth_lib';
 import {createFallbackSynth} from './fallback-synth.js';
+import {loadPreview} from './preview-loader.js';
 import {remainingText} from './progress-time.js';
 import {createDettatoClient} from './dettato/client.js';
 window.analyzeSamples=analyzeSamples;
@@ -28,25 +29,29 @@ let ctx,synth,synthPromise,workletPromise,soundfontBytes,usingFallback=false,fil
 async function prepareSynth(){
  if(synth)return synth;
  if(!synthPromise)synthPromise=(async()=>{
-  let instance;
-  try{
+  const loaded=await loadPreview(async signal=>{
+   let instance;
+   try{
    if(!ctx.audioWorklet)throw Error('AudioWorklet unavailable');
    workletPromise ||= ctx.audioWorklet.addModule('./soundfont/processor.js').catch(error=>{workletPromise=null;throw error});
    await workletPromise;
    if(!soundfontBytes){
-    const response=await fetch('./soundfont/TimGM6mb.sf2');
+    const response=await fetch('./soundfont/TimGM6mb.sf2',{signal});
     if(!response.ok)throw Error('SoundFont download failed');
     soundfontBytes=await response.arrayBuffer();
    }
    instance=new WorkletSynthesizer(ctx);
    await instance.soundBankManager.addSoundBank(soundfontBytes.slice(0),'preview');
-   await instance.isReady;instance.connect(ctx.destination);synth=instance;usingFallback=false;return instance;
-  }catch(error){
-   if(instance)try{instance.destroy()}catch{}
+   await instance.isReady;
+   if(signal.aborted)throw Error('楽器音源の準備を中止しました。');
+   instance.connect(ctx.destination);return instance;
+   }catch(error){if(instance)try{instance.destroy()}catch{};throw error}
+  },async error=>{
    console.warn('Using compact preview samples:',error);
-   try{synth=await createFallbackSynth(ctx);usingFallback=true;return synth}
+   try{return await createFallbackSynth(ctx)}
    catch(cause){throw Error('楽器音源を読み込めません。ページを再読み込みしてお試しください。',{cause})}
-  }
+  });
+  synth=loaded.synth;usingFallback=loaded.usingFallback;return synth;
  })().catch(error=>{synthPromise=null;throw error});
  return synthPromise;
 }

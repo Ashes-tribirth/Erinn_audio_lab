@@ -19,6 +19,10 @@ assert.deepEqual([...(await downloadModel('/model',(a,b)=>compressed.push([a,b])
 assert.equal(compressed[1][1],null);
 await assert.rejects(downloadModel('/model',()=>{},async()=>new Response('',{status:404})),/HTTP 404/);
 await assert.rejects(downloadModel('/model',()=>{},async()=>response([[1]],{'content-length':'2'})),/途中/);
+let headerAborted=false;
+await assert.rejects(downloadModel('/model',()=>{},async(_url,{signal})=>new Promise(()=>{signal.addEventListener('abort',()=>{headerAborted=true})}),null,10),/長時間止まっています/);
+assert.equal(headerAborted,true);
+await assert.rejects(downloadModel('/model',()=>{},async()=>({ok:true,headers:new Headers(),arrayBuffer:()=>new Promise(()=>{})}),null,10),/長時間止まっています/);
 let cancelled=false;
 const stalled=new Response(new ReadableStream({cancel(){cancelled=true}}));
 await assert.rejects(downloadModel('/model',()=>{},async()=>stalled,null,10),/長時間止まっています/);
