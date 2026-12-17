@@ -12,6 +12,25 @@ import {createPreview, previewInstruments} from './preview.js';
 import {decodeMono} from './audio-input.js';
 import {regroupInWorker} from './rebalance-client.js';
 
+let defaultInstrument='ピアノ';
+const allInstruments=el('all-instruments');
+const mixed=new Option('パート別','');
+mixed.disabled=true;
+allInstruments.add(mixed);
+for(const name of previewInstruments)allInstruments.add(new Option(name,name));
+allInstruments.value=defaultInstrument;
+function syncInstrumentSelector(){
+ const names=new Set([...el('voices').querySelectorAll('[data-voice-key]')].map(s=>s.value));
+ allInstruments.value=names.size===1?[...names][0]:'';
+}
+allInstruments.onchange=()=>{
+ if(!previewInstruments.includes(allInstruments.value))return;
+ defaultInstrument=allInstruments.value;
+ scoreRevision++;
+ for(let i=0;i<6;i++)changeVoice(voiceKey(0,i),defaultInstrument);
+ for(const control of el('voices').querySelectorAll('[data-voice-key]'))control.value=defaultInstrument;
+ persist();
+};
 const voiceInstruments = new Map(), voiceVolumes = new Map();
 const {play, stop, changeVoice} = createPreview({
  status, voiceInstruments,
@@ -42,7 +61,7 @@ function render(){
  playBpm=Number(el('tempo').value)||sourceBpm;
  if(playBpm<32||playBpm>255)throw Error('テンポは32〜255の範囲で設定してください。');
  appliedParts=Number(el('parts').value);
- voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),appliedParts);
+ voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),appliedParts,el('density').value);
  renderVoices();
 }
 function updateRebalanceVisibility(){
@@ -59,13 +78,13 @@ function renderVoices(){
   const label=voice.index===0?'メロディ':'和音'+voice.index;
   ta.setAttribute('aria-label',label+'のMML');
   const key=voiceKey(0,voice.index);
-  if(!voiceInstruments.has(key))voiceInstruments.set(key,'リュート');
+  if(!voiceInstruments.has(key))voiceInstruments.set(key,defaultInstrument);
   if(!voiceVolumes.has(key))voiceVolumes.set(key,12);
   voice.mml=voice.mml.replace(/^(T\d+)V\d+/,(_,tempo)=>tempo+'V'+voiceVolumes.get(key));
   ta.value=voice.mml;
   const instrument=select(previewInstruments,voiceInstruments.get(key));
   instrument.setAttribute('aria-label',label+'の試聴楽器');
-  instrument.onchange=()=>{scoreRevision++;changeVoice(key,instrument.value);persist()};
+  instrument.onchange=()=>{scoreRevision++;changeVoice(key,instrument.value);syncInstrumentSelector();persist()};
   instrument.dataset.voiceKey=key;
   const over=voice.mml.length>2400;tooLong ||= over;rangeProblem ||= voice.outOfRange;
   const heading=dom('strong'),overflow=dom('p','2,400文字を超えています。このままではゲーム内の欄に収まりません。');
@@ -79,6 +98,7 @@ function renderVoices(){
   if(voice.outOfRange)box.append(dom('p','ゲーム内の音域から外れる音が含まれます。MMLは元の音程を保持しますが、ゲーム内では別の高さで鳴る場合があります。')); 
   el('voices').append(box);
  }
+ syncInstrumentSelector();
  el('result').hidden=false;updateRebalanceVisibility();persist();
  status(tooLong||rangeProblem?'文字数または音域に問題があるパートがあります。':'楽譜ができました。');
 }
@@ -126,11 +146,11 @@ async function convert(){
  }finally{try{sessionStorage.removeItem(marker)}catch{}
  el('cancel-ai').hidden=true;activeClient?.close();el('progress').hidden=true;for(const id of ['files','rebuild','method','sense','restore'])el(id).disabled=false}
 }
-async function choose(list){scoreRevision++;stop();voiceInstruments.clear();voiceVolumes.clear();for(const u of urls)URL.revokeObjectURL(u);urls=[];files=list;notes=[];voices=[];el('original').replaceChildren();el('result').hidden=true;for(const f of files)original(f);await convert()}
+async function choose(list){scoreRevision++;stop();voiceInstruments.clear();allInstruments.value=defaultInstrument;voiceVolumes.clear();for(const u of urls)URL.revokeObjectURL(u);urls=[];files=list;notes=[];voices=[];el('original').replaceChildren();el('result').hidden=true;for(const f of files)original(f);await convert()}
 el('files').onchange=()=>{const selected=[...el('files').files];el('files').value='';if(selected.length)choose(selected).catch(e=>status(e.message))};
 el('rebalance').onclick=async()=>{
  stop();const revision=scoreRevision,button=el('rebalance');button.disabled=true;status('音符を保ったままパートを調整中…');
- const data={voices:voices.map(v=>({...v})),bpm:Math.round(playBpm),partCount:appliedParts,instruments:voices.map(v=>voiceInstruments.get(voiceKey(0,v.index))||'リュート'),volumes:voices.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)};
+ const data={voices:voices.map(v=>({...v})),bpm:Math.round(playBpm),partCount:appliedParts,instruments:voices.map(v=>voiceInstruments.get(voiceKey(0,v.index))||defaultInstrument),volumes:voices.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)};
  try{
   let result;try{result=await regroupInWorker(data)}catch{if(revision!==scoreRevision)return;await new Promise(resolve=>setTimeout(resolve,0));if(revision!==scoreRevision)return;result=rebalanceScore(data.voices,data.bpm,data.partCount,data.instruments,2400,data.volumes)}
   if(revision!==scoreRevision)return;
@@ -151,7 +171,7 @@ function persist(){
  if (!auto.checked || !voices.length || el('result').hidden) return;
  const ok = saveDraft({
   voices, parts: appliedParts, bpm: Math.round(playBpm),
-  instruments: voices.map(v=>voiceInstruments.get(voiceKey(0,v.index)) ?? 'リュート'),
+  instruments: voices.map(v=>voiceInstruments.get(voiceKey(0,v.index)) ?? defaultInstrument),
   volumes: voices.map(v=>voiceVolumes.get(voiceKey(0,v.index)) ?? 12)
  });
  saved.textContent = ok ? '楽譜を保存しました。' : '楽譜を保存できませんでした。MMLを手動保存してください。';

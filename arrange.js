@@ -353,14 +353,38 @@ export function arrange(notes,sourceBpm,players,limit=2400,playBpm=sourceBpm) {
   return sections;
 }
 
+// Leave the melody and first harmony intact. Evaluate extra voices in
+// priority order against notes still sounding, including sustained chords.
+function thinAccompaniment(voices){
+  for(let i=2;i<voices.length;i++){
+    const cursors=Array(i).fill(0);
+    voices[i].events=voices[i].events.filter(note=>{
+      if(isLead(note.track) || /^bass:/.test(note.track))return true;
+      const sounding=[];
+      for(let j=0;j<i;j++){
+        const events=voices[j].events;
+        while(cursors[j]<events.length && events[cursors[j]].end<=note.start)cursors[j]++;
+        const other=events[cursors[j]];
+        if(other && other.start<=note.start)sounding.push(other);
+      }
+      if(sounding.length<2 || sounding.every(n=>note.pitch<n.pitch))return true;
+      if(sounding.some(n=>Math.abs(n.pitch-note.pitch)%12===0))return false;
+      const short=note.end-note.start<=Q/4;
+      const weak=sounding.every(n=>note.velocity<n.velocity*.65);
+      return sounding.length<3 && !short && !weak;
+    });
+  }
+}
+
 // Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
-export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6) {
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal') {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
   const grid=chooseGrid(notes,sourceBpm);
   const boundaries=mixedBoundaries(notes,sourceBpm);
   const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries);
+  if(density==='clear')thinAccompaniment(voices);
   const total=Math.max(0,...voices.map(voice=>voice.events.at(-1)?.end||0));
   return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm),grid):'',outOfRange:voices[index]?.events.some(note=>note.pitch<28 || note.pitch>101)??false}));
 }

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {arrangeScore,parseMML} from '../arrange.js';
+const notes=[72,48,64,67,60,55].map(pitch=>({pitch,start:0,duration:1}));
+const score=mode=>arrangeScore(notes,120,120,6,mode).map(v=>parseMML(v.mml));
+const full=score(),clear=score('clear');
+assert.equal(full.flat().length,6);
+assert.equal(clear.flat().length,3);
+assert.deepEqual(full.slice(0,2),clear.slice(0,2));
+assert.deepEqual(score('normal'),full);
+for(const n of clear.flat())assert(full.flat().some(m=>m.pitch===n.pitch&&m.start===n.start&&m.duration===n.duration));
+notes.splice(0,6,...[72,48,64].map(pitch=>({pitch,start:0,duration:pitch===64?.125:1})));
+assert.equal(score('clear').flat().length,2);
+notes[2].duration=1;
+assert.equal(score('clear').flat().length,3);

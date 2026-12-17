@@ -24,12 +24,18 @@
 <option value="4">4パート</option>
 <option value="5">5パート</option>
 <option value="6">6パート</option></select></label>
+<label>全パートの試聴楽器（一括変更）<select id="all-instruments"></select></label>
+<label>伴奏の密度<select id="density">
+<option value="normal">標準</option>
+<option value="clear">すっきり（混み合う伴奏音を減らす）</option>
+</select></label>
 <label>採譜方式<select id="method">
 <option value="ai">AI 採譜（標準・Basic Pitch）</option>
 <option value="dettato">精密採譜 dettato（試験版・本体約64MB・長時間）</option>
 <option value="spectral">周波数解析（AI不要）</option></select></label>
 <label>採譜感度（標準・周波数解析）<input id="sense" type="range" min="0" max="100" value="30"></label>
 <label>演奏テンポ（BPM）<input id="tempo" type="number" min="32" max="255" placeholder="自動"></label></div>
+<p>楽器は選ぶとすぐに反映されます。伴奏の密度は「設定を反映」で変更できます。すっきりは3パート以上で有効です。</p>
 <button id="rebuild">設定を反映</button></details></section>
 
 <div class="draft">
@@ -60,5 +66,5 @@
 <p>各パートの楽器は試聴中にも切り替えられます。楽器音は汎用のサウンドフォントによる近似で、マビモバの音色とは異なります。MMLを楽譜の対応するパートに貼り付けてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js"></script>
-<script defer id="app-script" src="./app.js?v=20261217-melody5"></script>
+<script defer id="app-script" src="./app.js?v=20261217-clear6"></script>
 </html>

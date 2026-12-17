@@ -17,7 +17,7 @@ function normalize({voices, parts, bpm, instruments, volumes}) {
     if (voice?.index !== index || typeof voice.mml !== 'string') return null;
     const {mml} = voice;
     if (index >= parts && mml) return null;
-    const name = index < parts ? instruments[index] : instruments[index] ?? 'リュート';
+    const name = index < parts ? instruments[index] : instruments[index] ?? 'ピアノ';
     const volume = index < parts ? volumes[index] : volumes[index] ?? 12;
     if (!allowedNames.has(name) || !inRange(volume, 0, 15)) return null;
     if (mml && !mml.startsWith('T' + bpm + 'V' + volume)) return null;

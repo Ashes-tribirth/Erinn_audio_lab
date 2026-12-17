@@ -145,7 +145,7 @@ async function startFromPosition(){
  status('楽器音源を読み込み中…');
  await prepareSynth();
  if(id!==playId || pauseIfInterrupted())return;
- for(const event of events){const key=event.voiceKey;if(!voiceInstruments.has(key))voiceInstruments.set(key,'リュート');}
+ for(const event of events){const key=event.voiceKey;if(!voiceInstruments.has(key))voiceInstruments.set(key,'ピアノ');}
  for(const key of new Set(events.map(event=>event.voiceKey)))configureChannel(instrumentChannel(key),voiceInstruments.get(key));
  const timeline=[];
  for(const event of events){
