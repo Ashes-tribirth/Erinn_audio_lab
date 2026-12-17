@@ -29,13 +29,19 @@
 <option value="normal">標準</option>
 <option value="clear">すっきり（混み合う伴奏音を減らす）</option>
 </select></label>
+<label>伴奏の短い音<select id="min-note">
+<option value="0">残す（標準）</option>
+<option value="60">60ミリ秒未満を省く</option>
+<option value="100">100ミリ秒未満を省く</option>
+<option value="150">150ミリ秒未満を省く</option>
+</select></label>
 <label>採譜方式<select id="method">
 <option value="ai">AI 採譜（標準・Basic Pitch）</option>
 <option value="dettato">精密採譜 dettato（試験版・本体約64MB・長時間）</option>
 <option value="spectral">周波数解析（AI不要）</option></select></label>
 <label>採譜感度（標準・周波数解析）<input id="sense" type="range" min="0" max="100" value="30"></label>
 <label>演奏テンポ（BPM）<input id="tempo" type="number" min="32" max="255" placeholder="自動"></label></div>
-<p>楽器は選ぶとすぐに反映されます。伴奏の密度は「設定を反映」で変更できます。すっきりは3パート以上で有効です。</p>
+<p>楽器は選ぶとすぐに反映されます。伴奏の密度と短い音の扱いは「設定を反映」で変更できます。すっきりは3パート以上で有効です。</p>
 <button id="rebuild">設定を反映</button></details></section>
 
 <div class="draft">
@@ -56,8 +62,10 @@
 <div class="tools">
 <button id="play">全パートを試聴</button>
 <button id="stop">停止</button>
+<button id="copy-all">全パートのMMLコピー</button>
 <button id="save-all">全パートのMML保存</button>
 <button id="rebalance" hidden>音を保って文字数を調整</button></div>
+<textarea hidden readonly aria-label="全パートのMML" id="copy-field"></textarea>
 <div class="transport">
 <button disabled id="pause">一時停止</button>
 <span id="clock">0:00 / 0:00</span>
@@ -68,5 +76,5 @@
 <p>全パートのMML保存では、表示中の各パートを順番にカンマで区切り、1つの .mml ファイルにまとめます。ゲーム内には各欄から個別にコピーしてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js"></script>
-<script defer id="app-script" src="./app.js?v=20261217-save7"></script>
+<script defer id="app-script" src="./app.js?v=20261217-copy8"></script>
 </html>

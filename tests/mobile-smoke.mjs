@@ -81,6 +81,13 @@ try{
   console.log('PASS full MML download',expected.length);
  }
  await checkDownload(parts);
+ await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+ await page.locator('#copy-all').tap();
+ await page.waitForFunction(async expected=>await navigator.clipboard.readText()===expected,'MML@'+parts.join(',')+';');
+ await page.selectOption('#min-note','100');
+ await page.locator('#rebuild').click();
+ assert.deepEqual(await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value)),parts);
+ await page.selectOption('#min-note','0');
  const notes=parts.flatMap(s=>parseMML(s));
  for(const pitch of [64,69])assert(notes.some(n=>n.pitch===pitch&&n.start<.1&&Math.abs(n.duration-2)<.1),JSON.stringify(notes));
  assert(parts.every(s=>s.length<=2400));

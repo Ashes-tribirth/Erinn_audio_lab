@@ -12,3 +12,10 @@ notes.splice(0,6,...[72,48,64].map(pitch=>({pitch,start:0,duration:pitch===64?.1
 assert.equal(score('clear').flat().length,2);
 notes[2].duration=1;
 assert.equal(score('clear').flat().length,3);
+// At 125 BPM a sixteenth is 120 ms. A short lead survives every setting.
+const phrase=[72,48,64].flatMap(pitch=>[0,.48].map(start=>({pitch,start,duration:start?.48:.12})));
+const filtered=ms=>arrangeScore(phrase,125,125,3,'normal',ms).map(v=>parseMML(v.mml));
+assert.deepEqual(filtered(120),filtered(0));
+const trimmed=filtered(150);
+assert.deepEqual(trimmed[0],filtered(0)[0]);
+assert.deepEqual(trimmed.slice(1).flat(),filtered(0).slice(1).flat().filter(n=>n.start>0));

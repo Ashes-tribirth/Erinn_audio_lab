@@ -56,11 +56,26 @@ function select(values,initial){const s=dom('select');for(const v of values)s.ad
 function field(name,control){const l=dom('label',name);l.append(control);return l}
 function action(label,fn){const b=dom('button',label);b.onclick=()=>{try{Promise.resolve(fn()).catch(e=>status(e.message))}catch(e){status(e.message)}};return b}
 function save(bytes,type,name){const u=URL.createObjectURL(new Blob([bytes],{type}));const a=dom('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}
+const combined=parts=>'MML@'+parts.join(',')+';';
+el('copy-all').onclick=async()=>{
+ const parts=voices.slice(0,appliedParts).map(v=>v.mml);
+ if(!parts.some(Boolean))return status('コピーできる音符がありません。');
+ const text=combined(parts), field=el('copy-field');
+ field.hidden=true;
+ try{
+  await navigator.clipboard.writeText(text);
+  status('全パートをまとめてコピーしました。ゲーム内には各パートを個別に貼り付けてください。');
+ }catch{
+  if(text!==combined(voices.slice(0,appliedParts).map(v=>v.mml)))return;
+  field.value=text;field.hidden=false;field.focus();field.select();
+  status('全パートのMMLを選択しました。コピーを選んでください。');
+ }
+};
 el('save-all').onclick=()=>{
  const parts=voices.slice(0,appliedParts).map(v=>v.mml);
  if(!parts.some(Boolean)){status('保存できる音符がありません。');return}
  try{
-  save('MML@'+parts.join(',')+';','text/plain;charset=utf-8','erinn-all.mml');
+  save(combined(parts),'text/plain;charset=utf-8','erinn-all.mml');
   status(parts.some(m=>m.length>2400)?'全パートの保存を開始しました。2,400文字を超えるパートも省略せず含めています。':'全パートのMML保存を開始しました。');
  }catch{status('全パートを保存できませんでした。各パートのMML保存をお試しください。')}
 };
@@ -69,10 +84,11 @@ function render(){
  playBpm=Number(el('tempo').value)||sourceBpm;
  if(playBpm<32||playBpm>255)throw Error('テンポは32〜255の範囲で設定してください。');
  appliedParts=Number(el('parts').value);
- voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),appliedParts,el('density').value);
+ voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),appliedParts,el('density').value,Number(el('min-note').value));
  renderVoices();
 }
 function updateRebalanceVisibility(){
+ el('copy-field').hidden=true;
  const show=appliedParts>1&&voices.some(voice=>voice.mml.length>2400);
  el('rebalance').hidden=!show;el('rebalance-hint').hidden=!show;
 }

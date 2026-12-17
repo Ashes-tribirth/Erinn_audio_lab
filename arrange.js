@@ -377,7 +377,7 @@ function thinAccompaniment(voices){
 }
 
 // Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
-export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal') {
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0) {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
@@ -385,6 +385,10 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, d
   const boundaries=mixedBoundaries(notes,sourceBpm);
   const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries);
   if(density==='clear')thinAccompaniment(voices);
+  // Apply after allocation to keep the melody and all retained onsets intact.
+  if(minMs>0)for(const v of voices.slice(1)){
+    v.events=v.events.filter(n=>isLead(n.track) || (n.end-n.start)*60000>=minMs*sourceBpm*Q);
+  }
   const total=Math.max(0,...voices.map(voice=>voice.events.at(-1)?.end||0));
   return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm),grid):'',outOfRange:voices[index]?.events.some(note=>note.pitch<28 || note.pitch>101)??false}));
 }
