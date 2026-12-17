@@ -81,14 +81,29 @@ export function noteDecoder(sensitivity, out) {
 }
 
 async function basicPitch(samples, sensitivity, progress) {
-  const model=await getModel();
+  let model;
   const out=[], decoder=noteDecoder(sensitivity,out);
   const input=new Float32Array(WINDOW);
+  const silence=new Float32Array(PITCH_COUNT);
   for(let base=0;base<samples.length;base+=STEP) {
-    input.fill(0);
     const left=base-OVERLAP/2;
     const sourceStart=Math.max(0,left);
-    input.set(samples.subarray(sourceStart,Math.max(sourceStart,Math.min(left+WINDOW,samples.length))),sourceStart-left);
+    const source=samples.subarray(sourceStart,Math.min(left+WINDOW,samples.length));
+    // Only skip digital silence including both overlap margins. Preserve the
+    // timeline and close any held notes at their last audible frame.
+    if(!source.some(value=>value!==0)){
+      decoder.flush(base/RATE);
+      decoder.frame(base/RATE,silence,silence,0);
+      decoder.frame((base+STEP/2)/RATE,silence,silence,0);
+      progress(Math.min(1,(base+STEP)/samples.length));
+      await pause();
+      continue;
+    }
+    model ??= await getModel();
+    const offset=sourceStart-left;
+    if(offset)input.fill(0,0,offset);
+    input.set(source,offset);
+    if(offset+source.length<WINDOW)input.fill(0,offset+source.length);
     const tensors=tf.tidy(()=>{
       const batch=tf.tensor3d(input,[1,WINDOW,1]);
       return model.execute(batch,["Identity_1","Identity_2"]);

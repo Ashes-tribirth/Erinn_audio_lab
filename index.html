@@ -2,7 +2,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Erinn Audio Lab｜音源から楽譜へ</title>
-<link rel="stylesheet" href="./style.css?v=2">
+<link rel="stylesheet" href="./style.css?v=3">
 <main>
 
 <header>
@@ -32,6 +32,12 @@
 <label>演奏テンポ（BPM）<input id="tempo" type="number" min="32" max="255" placeholder="自動"></label></div>
 <button id="rebuild">設定を反映</button></details></section>
 
+<div class="draft">
+<label><input id="autosave" type="checkbox">完成した楽譜をこのブラウザに自動保存（最新1件）</label>
+<small>音源は保存しません。次回は試聴・コピーができます。再採譜には音源を選び直してください。</small>
+<button hidden id="restore">前回の楽譜を復元</button>
+<button hidden id="forget">保存データを削除</button>
+<span id="saved" role="status"></span></div>
 <div role="status" aria-live="polite" id="status">アプリを準備しています…</div>
 <button hidden id="retry-app" type="button">アプリを再読み込み</button>
 <progress hidden id="progress" max="1"></progress>
@@ -44,9 +50,14 @@
 <button id="play">全パートを試聴</button>
 <button id="stop">停止</button>
 <button id="rebalance" hidden>音を保って文字数を調整</button></div>
+<div class="transport">
+<button disabled id="pause">一時停止</button>
+<span id="clock">0:00 / 0:00</span>
+<input id="seek" type="range" aria-label="試聴位置" disabled>
+</div>
 <p id="rebalance-hint" hidden>同じ楽器・音量のパートへ音を移します。音程・開始位置・長さは変えません。設定を反映すると元の配置に戻ります。</p>
 <p>各パートの楽器は試聴中にも切り替えられます。楽器音は汎用のサウンドフォントによる近似で、マビモバの音色とは異なります。MMLを楽譜の対応するパートに貼り付けてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js"></script>
-<script defer id="app-script" src="./app.js?v=20261217-sec1"></script>
+<script defer id="app-script" src="./app.js?v=20261217-player3"></script>
 </html>

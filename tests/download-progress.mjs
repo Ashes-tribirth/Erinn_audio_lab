@@ -17,6 +17,17 @@ assert.deepEqual(known,[[0,3],[1,3],[3,3]]);
 const compressed=[];
 assert.deepEqual([...(await downloadModel('/model',(a,b)=>compressed.push([a,b]),async()=>response([[8,9]],{'content-length':'1','content-encoding':'gzip'})))],[8,9]);
 assert.equal(compressed[1][1],null);
+for(const streamed of [true,false]){
+ const read=(data,headers,expected)=>downloadModel('/model',()=>{},async()=>streamed?
+  response([data],headers):{ok:true,headers:new Headers(headers),arrayBuffer:async()=>Uint8Array.from(data).buffer},expected);
+ await assert.rejects(read([1],{'content-length':'1'},2),/サイズ/);
+ await assert.rejects(read([1,2],{},1),/サイズ/);
+ await assert.rejects(read([1],{},2),/途中/);
+ await assert.rejects(read([],{}),/途中/);
+ const gzip={'content-length':'1','content-encoding':'gzip'};
+ assert.deepEqual([...await read([1,2],gzip,2)],[1,2]);
+ await assert.rejects(read([1],gzip,2),/途中/);
+}
 await assert.rejects(downloadModel('/model',()=>{},async()=>new Response('',{status:404})),/HTTP 404/);
 await assert.rejects(downloadModel('/model',()=>{},async()=>response([[1]],{'content-length':'2'})),/途中/);
 let headerAborted=false;

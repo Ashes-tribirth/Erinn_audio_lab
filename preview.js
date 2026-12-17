@@ -48,13 +48,83 @@ async function prepareSynth(){
  })().catch(error=>{synthPromise=null;throw error});
  return synthPromise;
 }
-function stop(){playId++;if(synth){synth.stopAll(true);if(!usingFallback){synth.destroy();synth=null;synthPromise=null}}activeNotes.clear();}
+const pause=document.getElementById('pause');
+const seek=document.getElementById('seek');
+const clock=document.getElementById('clock');
+let selection=[], duration=0, position=0, running=false, dragging=false, origin=0;
+function timeLabel(seconds){
+ return Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
+}
+function showPosition(seconds){
+ const label=timeLabel(seconds)+' / '+timeLabel(duration);
+ if(clock.textContent!==label)clock.textContent=label;
+ if(!dragging)seek.value=String(seconds);
+ seek.setAttribute('aria-valuetext',label);
+}
+function silence(){
+ playId++;
+ if(synth){
+  synth.stopAll(true);
+  if(!usingFallback){synth.destroy();synth=null;synthPromise=null}
+ }
+ activeNotes.clear();
+ running=false;
+}
+function stop(){
+ silence();
+ selection=[];duration=position=0;dragging=false;
+ pause.disabled=seek.disabled=true;
+ pause.textContent='一時停止';
+ seek.min='0';seek.step='any';seek.max='0';
+ showPosition(0);
+}
+stop();
+pause.onclick=()=>{
+ if(!running){restart();return}
+ position=Math.min(duration,Math.max(position,ctx.currentTime-origin));
+ silence();
+ showPosition(position);
+ pause.textContent='再開';
+ status('一時停止中');
+};
+// Keep the slider under direct user control until the drag commits.
+seek.oninput=()=>{dragging=true;showPosition(Number(seek.value))};
+seek.onchange=()=>{
+ dragging=false;
+ position=Number(seek.value);
+ showPosition(position);
+ if(running && position<duration)restart();
+ else if(position>=duration){
+  silence();pause.textContent='最初から再生';status('試聴が終わりました。');
+ }else pause.textContent='再開';
+};
+seek.onblur=()=>{if(dragging)seek.onchange()};
+seek.onpointercancel=()=>{
+ dragging=false;
+ showPosition(running?Math.min(duration,Math.max(position,ctx.currentTime-origin)):position);
+};
+function restart(){
+ if(!selection.length)return;
+ silence();
+ if(position>=duration)position=0;
+ return startFromPosition();
+}
 async function play(events){
  stop();
  if(!events.length){status('このパートに音符がありません。');return;}
  events=events.filter(event=>event.velocity>0);
  if(!events.length){status('音量が0のため音が鳴りません。パートの音量を確認してください。');return;}
+ selection=events;
+ duration=events.reduce((end,n)=>Math.max(end,n.start+n.duration),0);
+ seek.max=String(duration);
+ return startFromPosition();
+}
+async function startFromPosition(){
  const id=playId;
+ const events=selection;
+ pause.disabled=seek.disabled=true;
+ showPosition(position);
+ try{
  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
  pauseOriginal();
  ctx ||= new (window.AudioContext||window.webkitAudioContext)();
@@ -68,14 +138,26 @@ async function play(events){
  for(const event of events){const key=event.voiceKey;if(!voiceInstruments.has(key))voiceInstruments.set(key,'リュート');}
  for(const key of new Set(events.map(event=>event.voiceKey)))configureChannel(instrumentChannel(key),voiceInstruments.get(key));
  const timeline=[];
- for(const event of events){timeline.push({time:event.start,on:true,event});timeline.push({time:event.start+event.duration,on:false,event});}
+ for(const event of events){
+  const end=event.start+event.duration;
+  if(end<=position)continue;
+  timeline.push({time:Math.max(position,event.start),on:true,event});
+  timeline.push({time:end,on:false,event});
+ }
  timeline.sort((a,b)=>a.time-b.time||Number(a.on)-Number(b.on));
- const start=ctx.currentTime+.2;let cursor=0;
+ const start=ctx.currentTime+.2-position;let cursor=0,updated=-1;
+ origin=start;running=true;
+ pause.disabled=seek.disabled=false;
+ pause.textContent='一時停止';
  status(usingFallback?'試聴中（軽量音源）':'試聴中');
  function tick(){
   if(id!==playId)return;
   // Never shift the shared clock: that would stretch the song after a stall.
   const now=ctx.currentTime;
+  if(!dragging && now-updated>=.1){
+   showPosition(Math.min(duration,Math.max(position,now-origin)));
+   updated=now;
+  }
   if(cursor<timeline.length && start+timeline[cursor].time<now-.025){
    stop();status('端末の処理が追いつかず試聴を停止しました。他のアプリを閉じて、もう一度お試しください。');return;
   }
@@ -90,9 +172,19 @@ async function play(events){
     if(active){synth.noteOff(channel,active.playingPitch,{time:start+item.time});activeNotes.delete(key);}
    }
   }
-  if(cursor<timeline.length)setTimeout(tick,15);else setTimeout(()=>{if(id===playId)status('試聴が終わりました。')},Math.max(0,(start+timeline.at(-1).time-ctx.currentTime)*1000));
+  if(now<start+duration || dragging)setTimeout(tick,cursor<timeline.length?15:80);
+  else{
+   running=false;position=duration;
+   if(!dragging)showPosition(duration);
+   pause.textContent='最初から再生';
+   status('試聴が終わりました。');
+  }
  }
  tick();
+ }catch(error){
+  if(id!==playId)return;
+  stop();status(error.message);
+ }
 }
 
  return {play, stop, changeVoice};

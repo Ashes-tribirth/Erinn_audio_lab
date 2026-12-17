@@ -244,23 +244,44 @@ function compactToken(symbol,ticks,def){
  if(ticks<=192)compactTokens.set(key,token);
  return token;
 }
-function encodeCompact(v,start,end,bpm,def){
- let result='T'+bpm+'V'+clamp(Math.round(v.volume),0,15)+(def==='4'?'':'L'+def),cursor=start,octave=null;
- function emit(symbol,ticks){result+=compactToken(symbol,ticks,def)}
+// Minimize total characters across changes of the default note length.
+// For each possible L, either retain it or switch from the cheapest prefix.
+// Backtrack once, keeping length changes outside tied groups.
+function encode(v,start,end,bpm,grid){
+ const original=encodeOriginal(v,start,end,bpm,grid);
+ const groups=[];
+ let cursor=start,octave=null;
  for(let i=firstOverlap(v.events,start);i<v.events.length;i++){
   const n=v.events[i];if(n.start>=end)break;
-  if(n.start>cursor)emit('R',n.start-cursor);
+  if(n.start>cursor)groups.push(['','R',n.start-cursor]);
   const oct=Math.floor(n.pitch/12)-1;
-  if(oct!==octave){result+=octave!==null&&Math.abs(oct-octave)===1?(oct>octave?'>':'<'):'O'+oct;octave=oct;}
-  emit(names[n.pitch%12],Math.min(n.end,end)-Math.max(n.start,start));cursor=Math.min(n.end,end);
+  const prefix=oct===octave?'':octave!==null&&Math.abs(oct-octave)===1?(oct>octave?'>':'<'):'O'+oct;
+  octave=oct;
+  cursor=Math.min(n.end,end);
+  groups.push([prefix,names[n.pitch%12],cursor-Math.max(n.start,start)]);
  }
- if(cursor<end)emit('R',end-cursor);
- return result;
-}
-function encode(v,start,end,bpm,grid){
- let best=encodeOriginal(v,start,end,bpm,grid);
- for(const def of defaultLengths){const candidate=encodeCompact(v,start,end,bpm,def);if(candidate.length<best.length)best=candidate;}
- return best;
+ if(cursor<end)groups.push(['','R',end-cursor]);
+ const count=defaultLengths.length;
+ const previous=new Uint8Array(groups.length*count);
+ const costs=defaultLengths.map(d=>d==='4'?0:Infinity);
+ let best=defaultLengths.indexOf('4');
+ for(let i=0;i<groups.length;i++){
+  const [,symbol,ticks]=groups[i], prior=best, min=costs[prior];
+  for(let j=0;j<count;j++){
+   const def=defaultLengths[j], change=min+1+def.length;
+   previous[i*count+j]=change<costs[j]?prior:j;
+   costs[j]=Math.min(costs[j],change)+compactToken(symbol,ticks,def).length;
+   if(j===0||costs[j]<costs[best])best=j;
+  }
+ }
+ const result=Array(groups.length);
+ for(let i=groups.length-1;i>=0;i--){
+  const [prefix,symbol,ticks]=groups[i],def=defaultLengths[best],prior=previous[i*count+best];
+  result[i]=(prior===best?'':'L'+def)+prefix+compactToken(symbol,ticks,def);
+  best=prior;
+ }
+ const candidate='T'+bpm+'V'+clamp(Math.round(v.volume),0,15)+result.join('');
+ return candidate.length<original.length?candidate:original;
 }
 
 export function arrange(notes,sourceBpm,players,limit=2400,playBpm=sourceBpm) {

@@ -80,6 +80,16 @@ try{
   await button.tap();
   const rms=await measure(v=>v>.00005);
   console.log('PASS',await button.innerText(),'RMS',rms);
+  if(await button.getAttribute('id')==='play'){
+   await page.locator('#pause').tap();
+   await measure(v=>v<.00001);
+   await page.locator('#seek').press('Home');
+   await page.locator('#seek').press('ArrowRight');
+   assert(Number(await page.locator('#seek').inputValue())>0);
+   await page.locator('#pause').tap();
+   await measure(v=>v>.00005);
+   console.log('PASS pause, seek, audible resume');
+  }
   await page.locator('#stop').tap();
   await measure(v=>v<.00001);
  }
@@ -87,6 +97,15 @@ try{
  await page.locator('#rebuild').click();
  await page.locator('#result').waitFor({state:'visible'});
  assert(await page.locator('#voices textarea').first().inputValue());
+ await page.check('#autosave');
+ const before=await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value));
+ await page.reload();
+ await page.click('#restore');
+ assert.deepEqual(await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value)),before);
+ await page.click('#forget');
+ await page.reload();
+ assert(await page.locator('#restore').isHidden());
+ console.log('PASS draft reload and deletion');
  assert.deepEqual(errors,[]);
 }finally{
  server.kill();
