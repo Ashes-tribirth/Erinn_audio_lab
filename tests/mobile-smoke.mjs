@@ -110,7 +110,7 @@ try{
  assert(await page.locator('#restore').isHidden());
  console.log('PASS draft reload and deletion');
  // A fresh tab simulates the marker left behind by a terminated analysis.
- const recovery=await page.context().newPage();
+ const recovery=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  recovery.on('pageerror',e=>errors.push(e.message));
  try{
   await recovery.goto('http://127.0.0.1:'+port);
