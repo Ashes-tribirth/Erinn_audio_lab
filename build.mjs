@@ -1,14 +1,14 @@
 import {build} from 'esbuild';
 import {mkdir,cp,copyFile} from 'node:fs/promises';
 await mkdir('dist',{recursive:true});
-await cp('soundfont','dist/soundfont',{recursive:true});
+await cp('soundfont','dist/soundfont',{recursive:true,filter:path=>!path.endsWith(".sh")});
 await copyFile('node_modules/spessasynth_lib/dist/spessasynth_processor.min.js','dist/soundfont/processor.js');
 await copyFile('node_modules/spessasynth_lib/LICENSE','dist/soundfont/SPESSASYNTH-LICENSE.txt');
-await cp('dettato','dist/dettato',{recursive:true});
+await cp('dettato','dist/dettato',{recursive:true,filter:path=>!path.endsWith('.sh')});
 await mkdir('dist/dettato/vendor/ort-1.23',{recursive:true});
 for(const name of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']) await copyFile('node_modules/onnxruntime-web/dist/'+name,'dist/dettato/vendor/ort-1.23/'+name);
-for(const name of ['index.html','style.css'])await copyFile(name,'dist/'+name);
-await cp('node_modules/@spotify/basic-pitch/model','dist/model',{recursive:true});
+for(const name of ['index.html','style.css','bootstrap.js'])await copyFile(name,'dist/'+name);
+await cp('node_modules/@spotify/basic-pitch/model','dist/model',{recursive:true,filter:path=>!path.endsWith(".sh")});
 await copyFile('node_modules/@spotify/basic-pitch/LICENSE','dist/model/LICENSE.txt');
 await mkdir('dist/licenses',{recursive:true});
 const {readdir}=await import('node:fs/promises');

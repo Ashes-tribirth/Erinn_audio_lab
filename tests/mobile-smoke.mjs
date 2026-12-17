@@ -27,6 +27,10 @@ try{
  browser=await chromium.launch({channel:'chrome'});
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  const errors=[];
+ page.on('request',req=>{
+  const u=new URL(req.url());
+  if(u.protocol!=='blob:' && u.origin!=='http://127.0.0.1:'+port)errors.push(u.origin);
+ });
  page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{
   const original=AudioNode.prototype.connect;
@@ -70,6 +74,10 @@ try{
   await page.locator('#stop').tap();
   await page.waitForFunction(()=>window.readRms()<.00001);
  }
+ await page.selectOption('#method','ai');
+ await page.locator('#rebuild').click();
+ await page.locator('#result').waitFor({state:'visible'});
+ assert(await page.locator('#voices textarea').first().inputValue());
  assert.deepEqual(errors,[]);
 }finally{
  server.kill();

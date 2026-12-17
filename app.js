@@ -1,110 +1,30 @@
 import {Midi} from '@tonejs/midi';
 import {analyzeSamples} from './engine.js';
 import {arrangeScore,rebalanceScore,estimateBpm,parseMML} from './arrange.js';
-import {WorkletSynthesizer} from 'spessasynth_lib';
-import {createFallbackSynth} from './fallback-synth.js';
-import {loadPreview} from './preview-loader.js';
 import {remainingText} from './progress-time.js';
 import {createDettatoClient} from './dettato/client.js';
 window.analyzeSamples=analyzeSamples;
 const el=id=>document.getElementById(id);
 const status=message=>{el('status').textContent=message;const preview=el('preview-status');if(preview)preview.textContent=message};
-const previewInstruments=['リュート','マンドリン','ピアノ','フルート','バイオリン','シャリュモー','シロフォン','バスドラム'];
-const programs={'リュート':24,'マンドリン':25,'ピアノ':0,'フルート':73,'バイオリン':40,'シャリュモー':71,'シロフォン':13,'バスドラム':0};
-const voiceInstruments=new Map(),voiceVolumes=new Map(),activeNotes=new Map();
+import {createPreview, previewInstruments} from './preview.js';
+import {decodeMono} from './audio-input.js';
+import {regroupInWorker} from './rebalance-client.js';
+
+const voiceInstruments = new Map(), voiceVolumes = new Map();
+const {play, stop, changeVoice} = createPreview({
+ status, voiceInstruments,
+ pauseOriginal() {
+  for (const player of el('original').querySelectorAll('audio')) player.pause();
+ }
+});
+let files = [], notes = [], voices = [], urls = [];
+let sourceBpm = 120, playBpm = 120, sourceKey = '';
 function voiceKey(player,index){return player+':'+index}
-function instrumentChannel(key){return Number(key.split(':')[1])}
-function midiPitch(name,pitch){return name==='バスドラム'?36:pitch}
-function configureChannel(channel,name){synth.midiChannels[channel].setDrums(name==='バスドラム');synth.programChange(channel,programs[name]);}
-function changeVoice(key,name){
- scoreRevision++;voiceInstruments.set(key,name);
- if(!synth)return;
- const channel=instrumentChannel(key),active=activeNotes.get(key);
- if(active)synth.noteOff(channel,active.playingPitch);
- configureChannel(channel,name);
- if(active){active.playingPitch=midiPitch(name,active.pitch);synth.noteOn(channel,active.playingPitch,active.velocity)}
-}
 let scoreRevision=0, appliedParts=3;
 el('switch-ai').onclick=()=>{el('method').value='ai';el('rebuild').click()};
-let ctx,synth,synthPromise,workletPromise,soundfontBytes,usingFallback=false,files=[],notes=[],voices=[],sourceBpm=120,playBpm=120,urls=[],sourceKey='',playId=0;
-async function prepareSynth(){
- if(synth)return synth;
- if(!synthPromise)synthPromise=(async()=>{
-  const loaded=await loadPreview(async signal=>{
-   let instance;
-   try{
-   if(!ctx.audioWorklet)throw Error('AudioWorklet unavailable');
-   workletPromise ||= ctx.audioWorklet.addModule('./soundfont/processor.js').catch(error=>{workletPromise=null;throw error});
-   await workletPromise;
-   if(!soundfontBytes){
-    const response=await fetch('./soundfont/TimGM6mb.sf2',{signal});
-    if(!response.ok)throw Error('SoundFont download failed');
-    soundfontBytes=await response.arrayBuffer();
-   }
-   instance=new WorkletSynthesizer(ctx);
-   await instance.soundBankManager.addSoundBank(soundfontBytes.slice(0),'preview');
-   await instance.isReady;
-   if(signal.aborted)throw Error('楽器音源の準備を中止しました。');
-   instance.connect(ctx.destination);return instance;
-   }catch(error){if(instance)try{instance.destroy()}catch{};throw error}
-  },async error=>{
-   console.warn('Using compact preview samples:',error);
-   try{return await createFallbackSynth(ctx)}
-   catch(cause){throw Error('楽器音源を読み込めません。ページを再読み込みしてお試しください。',{cause})}
-  });
-  synth=loaded.synth;usingFallback=loaded.usingFallback;return synth;
- })().catch(error=>{synthPromise=null;throw error});
- return synthPromise;
-}
 const dom=(tag,content)=>{const node=document.createElement(tag);if(content!=null)node.textContent=content;return node};
 function select(values,initial){const s=dom('select');for(const v of values)s.add(new Option(v,v));s.value=initial;return s}
 function field(name,control){const l=dom('label',name);l.append(control);return l}
-function stop(){playId++;if(synth){synth.stopAll(true);if(!usingFallback){synth.destroy();synth=null;synthPromise=null}}activeNotes.clear();}
-async function play(events){
- stop();
- if(!events.length){status('このパートに音符がありません。');return;}
- events=events.filter(event=>event.velocity>0);
- if(!events.length){status('音量が0のため音が鳴りません。パートの音量を確認してください。');return;}
- const id=playId;
- try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
- for(const player of el('original').querySelectorAll('audio'))player.pause();
- ctx ||= new (window.AudioContext||window.webkitAudioContext)();
- status('音声の準備中…');
- let timer;try{await Promise.race([ctx.resume(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('音声を開始できませんでした。消音設定と音量を確認し、もう一度お試しください。')),5000)})])}finally{clearTimeout(timer)}
- if(id!==playId)return;
- if(ctx.state!=='running')throw Error('音声が停止中です。音量や他のアプリを確認し、もう一度お試しください。');
- status('楽器音源を読み込み中…');
- await prepareSynth();
- if(id!==playId)return;
- for(const event of events){const key=event.voiceKey;if(!voiceInstruments.has(key))voiceInstruments.set(key,'リュート');}
- for(const key of new Set(events.map(event=>event.voiceKey)))configureChannel(instrumentChannel(key),voiceInstruments.get(key));
- const timeline=[];
- for(const event of events){timeline.push({time:event.start,on:true,event});timeline.push({time:event.start+event.duration,on:false,event});}
- timeline.sort((a,b)=>a.time-b.time||Number(a.on)-Number(b.on));
- const start=ctx.currentTime+.2;let cursor=0;
- status(usingFallback?'試聴中（軽量音源）':'試聴中');
- function tick(){
-  if(id!==playId)return;
-  // Never shift the shared clock: that would stretch the song after a stall.
-  const now=ctx.currentTime;
-  if(cursor<timeline.length && start+timeline[cursor].time<now-.025){
-   stop();status('端末の処理が追いつかず試聴を停止しました。他のアプリを閉じて、もう一度お試しください。');return;
-  }
-  while(cursor<timeline.length && start+timeline[cursor].time<=now+.3){
-   const item=timeline[cursor++],event=item.event,key=event.voiceKey,channel=instrumentChannel(key);
-   if(item.on){
-    const name=voiceInstruments.get(key),pitch=midiPitch(name,event.pitch),velocity=Math.max(1,Math.min(127,Math.round(event.velocity*127)));
-    synth.noteOn(channel,pitch,velocity,{time:start+item.time});
-    activeNotes.set(key,{pitch:event.pitch,playingPitch:pitch,velocity});
-   }else{
-    const active=activeNotes.get(key);
-    if(active){synth.noteOff(channel,active.playingPitch,{time:start+item.time});activeNotes.delete(key);}
-   }
-  }
-  if(cursor<timeline.length)setTimeout(tick,15);else setTimeout(()=>{if(id===playId)status('試聴が終わりました。')},Math.max(0,(start+timeline.at(-1).time-ctx.currentTime)*1000));
- }
- tick();
-}
 function action(label,fn){const b=dom('button',label);b.onclick=()=>{try{Promise.resolve(fn()).catch(e=>status(e.message))}catch(e){status(e.message)}};return b}
 function save(bytes,type,name){const u=URL.createObjectURL(new Blob([bytes],{type}));const a=dom('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}
 function render(){
@@ -135,7 +55,7 @@ function renderVoices(){
   ta.value=voice.mml;
   const instrument=select(previewInstruments,voiceInstruments.get(key));
   instrument.setAttribute('aria-label',label+'の試聴楽器');
-  instrument.onchange=()=>changeVoice(key,instrument.value);
+  instrument.onchange=()=>{scoreRevision++;changeVoice(key,instrument.value)};
   instrument.dataset.voiceKey=key;
   const over=voice.mml.length>2400;tooLong ||= over;rangeProblem ||= voice.outOfRange;
   const heading=dom('strong'),overflow=dom('p','2,400文字を超えています。このままではゲーム内の欄に収まりません。');
@@ -174,14 +94,9 @@ async function convert(){
  m.tracks.forEach((tr,j)=>{if(tr.channel!==9)for(const n of tr.notes)pending.push({pitch:n.midi,start:n.time,duration:n.duration,velocity:n.velocity,track:i+':'+j+':'+(tr.name||'')})});continue}
  status(f.name+' の音声を開いています…');
  const sampleRate=el('method').value==='dettato'?16000:22050;
- let audio;try{const decoder=new OfflineAudioContext(1,1,sampleRate);audio=await decoder.decodeAudioData(data)}catch{throw Error(f.name+' を再生できません。MP3またはPCM WAVで書き出し直してください。')}
- data=null;
- status(f.name+' の音声を採譜用に準備しています…');
- let mono;try{
-  if(audio.numberOfChannels===1)mono=Float32Array.from(audio.getChannelData(0));
-  else{const offline=new OfflineAudioContext(1,Math.ceil(audio.duration*sampleRate),sampleRate),src=offline.createBufferSource();src.buffer=audio;src.connect(offline.destination);src.start();mono=(await offline.startRendering()).getChannelData(0);}
- }catch{throw Error(f.name+' を採譜用に準備できません。ほかのアプリを閉じるか、短い音源でお試しください。')}
- audio=null;
+ const mono = await decodeMono(data, sampleRate, f.name);
+ data = null;
+
  status(f.name+' を採譜中…');
  let found;
  if(el('method').value==='dettato'){
@@ -196,19 +111,6 @@ async function convert(){
 }
 async function choose(list){scoreRevision++;stop();voiceInstruments.clear();voiceVolumes.clear();for(const u of urls)URL.revokeObjectURL(u);urls=[];files=list;notes=[];voices=[];el('original').replaceChildren();el('result').hidden=true;for(const f of files)original(f);await convert()}
 el('files').onchange=()=>{const selected=[...el('files').files];el('files').value='';if(selected.length)choose(selected).catch(e=>status(e.message))};
-function regroupInWorker(data){
- return new Promise((resolve,reject)=>{
-  let worker,timer;
-  const finish=(error,result)=>{clearTimeout(timer);if(worker)worker.terminate();error?reject(error):resolve(result)};
-  try{
-   worker=new Worker('./rebalance-worker.js?v=20261217-mobile2');
-   worker.onmessage=event=>event.data.error?finish(Error(event.data.error)):finish(null,event.data.result);
-   worker.onerror=()=>finish(Error('worker unavailable'));
-   timer=setTimeout(()=>finish(Error('worker timed out')),30000);
-   worker.postMessage(data);
-  }catch(error){finish(error)}
- });
-}
 el('rebalance').onclick=async()=>{
  stop();const revision=scoreRevision,button=el('rebalance');button.disabled=true;status('音符を保ったままパートを調整中…');
  const data={voices:voices.map(v=>({...v})),bpm:Math.round(playBpm),partCount:appliedParts,instruments:voices.map(v=>voiceInstruments.get(voiceKey(0,v.index))||'リュート'),volumes:voices.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)};
