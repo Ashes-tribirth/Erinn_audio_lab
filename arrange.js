@@ -93,6 +93,32 @@ function durationParts(ticks) {
  return parts.concat(durationTable[ticks]);
 }
 
+// Prefer a connected phrase over an isolated high accent only when
+// both neighbouring pitches and the attack or length support it.
+function melodyIndex(pending,previous,groups) {
+  const named=pending.findIndex(n=>isLead(n.track));
+  if(named>=0)return named;
+  const high=pending[0];
+  if(!previous || previous.end!==high.start || Math.abs(high.pitch-previous.pitch)<7)return 0;
+  let best=0, distance=Infinity;
+  for(let i=1;i<pending.length;i++){
+    const n=pending[i], step=Math.abs(n.pitch-previous.pitch);
+    if(step>4 || high.pitch-n.pitch<5 || n.track!==previous.track)continue;
+    const length=n.end-n.start, accent=high.end-high.start;
+    if(length<accent || !(length>=2*accent || n.velocity>=high.velocity+.2))continue;
+    const next=groups.get(n.end);
+    if(!next)continue;
+    for(let d=-4;d<=4;d++){
+      const after=next.get(n.pitch+d);
+      if(after && after.track===n.track && step+Math.abs(d)<distance){
+        best=i;
+        distance=step+Math.abs(d);
+      }
+    }
+  }
+  return best;
+}
+
 function distribute(notes,bpm,players,grid,boundaries=null) {
   const voices=players.flatMap((p,player)=>Array.from({length:p.polyphony},(_,index)=>({
     player,index,low:p.low??28,high:p.high??101,volume:p.volume??12,events:[]
@@ -107,7 +133,8 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
     const pitch=Math.round(n.pitch), group=groups.get(start);
     const note={start,end,pitch,velocity:n.velocity??.7,track:n.track};
     const existing=group.get(pitch);
-    if(!existing || existing.velocity<note.velocity) group.set(pitch,note);
+    if(!existing || (isLead(existing.track)!==isLead(note.track)
+      ? isLead(note.track) : existing.velocity<note.velocity)) group.set(pitch,note);
   }
   const previous=new Map();
   const motif=new Map();
@@ -116,10 +143,15 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
     n.figure=[n.track??'',n.pitch,n.end-n.start,n.start%(4*Q)].join('/');
     motif.set(n.figure,(motif.get(n.figure)||0)+1);
   }
-  for(const [start,group] of [...groups].sort((a,b)=>a[0]-b[0])) {
+  const timeline=[...groups].sort((a,b)=>a[0]-b[0]);
+  // Avoid starting accompaniment across the next labelled vocal entrance.
+  const entrances=timeline.filter(([,g])=>[...g.values()].some(n=>isLead(n.track))).map(([t])=>t);
+  let cursor=0;
+  for(const [start,group] of timeline) {
+    while(entrances[cursor]<=start)cursor++;
     const pending=[...group.values()].sort((a,b)=>b.pitch-a.pitch);
     // Named vocal/lead stems provide stronger evidence than register alone.
-    const lead=pending.findIndex(n=>isLead(n.track));
+    const lead=melodyIndex(pending,voices[0]?.events.at(-1),groups);
     const first=pending.splice(Math.max(0,lead),1)[0],last=pending.pop();
     const ordered=[first];
     if(last) ordered.push(last);
@@ -147,9 +179,10 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
         // Do not replace a labelled lead with an accompaniment attack.
         if(busy && isLead(past.track) && !isLead(n.track)) continue;
         // Sustain the high and low registers against inner moving accompaniment.
-        if(busy && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
+        if(busy && !(isLead(n.track) && !isLead(past.track)) && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
         const role=voices.indexOf(v);
-        const score=(role===rank?8:0)-Math.abs(pitch-n.pitch)*1.4
+        const reserve=role===0 && !isLead(n.track) && n.end>entrances[cursor];
+        const score=(role===rank?8:0)+(role===0 && rank===0?48:0)-(reserve?110:0)
           -(busy?1000:0)-(past?Math.abs(past.pitch-pitch)*.3:0)
           +(n.track!==undefined && previous.get(v)===n.track?3:0);
         if(score>highScore) { highScore=score; chosen={v,pitch}; }

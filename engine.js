@@ -194,7 +194,47 @@ async function spectral(samples,sensitivity,progress) {
     if(center%(hop*50)===0){progress(center/samples.length);await pause();}
   }
   for(const [pitch,note] of active)close(pitch,note,Math.min(samples.length/RATE,note.last+hop/RATE));
+  alignSpectralTransitions(out);
   return out;
+}
+
+// A centered analysis window can report both sides of a pitch change.
+// Only join unambiguous, stepwise transitions with short overlapping tails.
+function alignSpectralTransitions(notes) {
+  const byPitch=new Map(), pairs=[], incoming=new Map();
+  for(const n of notes){
+    if(n.duration<.24)continue;
+    if(!byPitch.has(n.pitch))byPitch.set(n.pitch,[]);
+    byPitch.get(n.pitch).push(n);
+  }
+  for(const list of byPitch.values())list.sort((a,b)=>a.start-b.start);
+  for(const n of notes){
+    if(n.duration<.24)continue;
+    const end=n.start+n.duration;
+    const candidates=[];
+    for(let p=n.pitch-4;p<=n.pitch+4;p++){
+      const list=byPitch.get(p);
+      if(!list || p===n.pitch)continue;
+      let lo=0,hi=list.length;
+      while(lo<hi){
+        const mid=(lo+hi)>>1;
+        if(list[mid].start<end-.105)lo=mid+1;
+        else hi=mid;
+      }
+      const next=list[lo];
+      if(!next || next.start>=end || end-next.start>Math.min(n.duration,next.duration)*.22)continue;
+      candidates.push(next);
+      incoming.set(next,(incoming.get(next)||0)+1);
+    }
+    if(candidates.length===1)pairs.push([n,candidates[0]]);
+  }
+  for(const [n,next] of pairs){
+    if(incoming.get(next)!==1)continue;
+    const boundary=(n.start+n.duration+next.start)/2;
+    n.duration=boundary-n.start;
+    next.duration-=boundary-next.start;
+    next.start=boundary;
+  }
 }
 
 export async function analyzeSamples(samples,sensitivity=.5,progress=()=>{},method='ai') {
