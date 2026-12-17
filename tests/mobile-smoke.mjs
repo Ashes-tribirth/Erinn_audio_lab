@@ -66,13 +66,22 @@ try{
  for(const pitch of [64,69])assert(notes.some(n=>n.pitch===pitch&&n.start<.1&&Math.abs(n.duration-2)<.1),JSON.stringify(notes));
  assert(parts.every(s=>s.length<=2400));
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ async function measure(matches){
+  const deadline=Date.now()+30000;
+  while(Date.now()<deadline){
+   const rms=await page.evaluate(()=>window.readRms());
+   if(matches(rms))return rms;
+   await new Promise(resolve=>setTimeout(resolve,30));
+  }
+  throw Error('Audio level did not reach expected range');
+ }
  const solo=page.locator('#voices .voice').nth(parts.findIndex(Boolean)).getByRole('button',{name:'試聴',exact:true});
  for(const button of [solo,page.locator('#play')]){
   await button.tap();
-  const rms=await page.waitForFunction(()=>{const v=window.readRms();return v>.00005&&v});
-  console.log('PASS',await button.innerText(),'RMS',await rms.jsonValue());
+  const rms=await measure(v=>v>.00005);
+  console.log('PASS',await button.innerText(),'RMS',rms);
   await page.locator('#stop').tap();
-  await page.waitForFunction(()=>window.readRms()<.00001);
+  await measure(v=>v<.00001);
  }
  await page.selectOption('#method','ai');
  await page.locator('#rebuild').click();
