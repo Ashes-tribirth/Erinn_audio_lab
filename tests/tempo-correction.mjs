@@ -17,3 +17,12 @@ assert.deepEqual(parseMML(slower[0].mml),parseMML(result.voices[0].mml).map(n=>(
 const veryShort=before.map((v,i)=>i===0?{...v,mml:'T240V12O4C64'}:v);
 assert.equal(losslessTempoCorrection(veryShort,240,120,3),null);
 console.log('PASS conservative octave selection and exact timing, voice and volume guard');
+
+// Muse issue #1: a short score can grow with the correct note values and
+// still be pasteable. Exact decoded timing and all voices must be unchanged.
+const filteredFixture=['T60V12L8O5CDERG4E4DRDEC2','T60V10R.O5F8R.RC8R2.','T60V10R2O6GRR1','','','']
+ .map((mml,index)=>({index,mml}));
+const fixed=losslessTempoCorrection(filteredFixture,60,120,3);
+assert.equal(fixed.bpm,120);
+assert(fixed.voices.reduce((n,v)=>n+v.mml.length,0)>filteredFixture.reduce((n,v)=>n+v.mml.length,0));
+for(let i=0;i<3;i++)assert.deepEqual(parseMML(fixed.voices[i].mml),parseMML(filteredFixture[i].mml));

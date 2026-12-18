@@ -145,7 +145,7 @@ export function trimReleaseBleed(notes,mode){
     if(overlap>Math.min(.045,.20*duration,.20*next.duration))return notes;
     trims.push([index,duration]);
   }
-  if(trims.length<3||trims.length<(notes.length-1)*.6)return notes;
+  if(mode==='standard'?trims.length<2:trims.length<3||trims.length<(notes.length-1)*.6)return notes;
   const result=notes.slice();
   for(const [index,duration] of trims)result[index]={...notes[index],duration};
   return result;

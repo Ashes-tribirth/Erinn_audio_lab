@@ -41,3 +41,9 @@ const chord=[...overlap,{...overlap[0],pitch:48}];
 assert.deepEqual(toScore(chord,'beats',false),toScore(chord,'beats',true));
 assert.equal(JSON.stringify(overlap),copy);
 console.log('PASS narrow audio-only release cleanup, sustained legato and polyphony vetoes');
+
+const nearSolo=overlap.map((n,i)=>({...n,duration:[2,6].includes(i)?.262:.247}));
+const solo=toScore(nearSolo,'standard',true).map(p=>parseMML(p.mml));
+assert.deepEqual(solo[0].map(n=>n.pitch),nearSolo.map(n=>n.pitch));
+assert.equal(solo.slice(1).flat().length,0);
+assert.equal(toScore(chord,'standard',true).map(p=>p.mml).join(),toScore(chord,'standard',false).map(p=>p.mml).join());

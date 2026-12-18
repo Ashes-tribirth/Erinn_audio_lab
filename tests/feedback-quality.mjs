@@ -31,7 +31,7 @@ const ghostTwo={...ghost,pitch:79,duration:.160};
 const transient={...ghost,pitch:65,onsetConfirmed:false};
 const shielded=[
  {...ghost,start:.30,onsetConfirmed:true},{...ghost,pitch:65,duration:.060},{...ghost,strength:.45},
- {...ghost,velocity:.58},{...ghost,track:'another source'},
+ {...ghost,velocity:.93},{...ghost,track:'another source'},
  {...ghost,track:'lead:a.mp3'},{...ghost,pitch:67,onsetConfirmed:true},{...ghost,strength:undefined}
 ];
 const raw=[lower,ghost,ghostTwo,transient,...shielded];
@@ -58,3 +58,16 @@ const dense=[{events:Array.from({length:7},(_,i)=>({start:i*3,end:i*3+3}))}];
 tidyRhythm(dense,'standard');
 assert.ok(dense[0].events.every((n,i,a)=>n.end>n.start&&(!i||n.start>=a[i-1].end)));
 console.log('PASS fold boundaries and opt-out, true independent onset retention and straight-grid sync');
+
+// A confidence-only filter misses model-confident but much quieter
+// copies. Same-pitch reattacks and clearly audible octave doubling stay.
+const credible={pitch:84,start:1,duration:.5,velocity:.8,strength:.24,track:'mix.wav',onsetConfirmed:true};
+const credibleRepeat={...credible,start:1.5};
+const faintOctave={...credible,pitch:96,start:1.035,duration:.44,velocity:.7,strength:.12};
+const audibleOctave={...credibleRepeat,pitch:96,strength:.21};
+const heldTone={...credible,pitch:48,start:0,duration:2,strength:.35};
+const faintDuringHold={...credible,pitch:60,start:1.47,duration:.41,strength:.055};
+const distinctLate={...credible,pitch:60,start:1.75,duration:.4,strength:.16};
+const modeled=[credible,credibleRepeat,faintOctave,audibleOctave,heldTone,faintDuringHold,distinctLate];
+assert.deepEqual(suppressGhosts(modeled,true),{notes:[credible,credibleRepeat,audibleOctave,heldTone,distinctLate],removed:[faintOctave,faintDuringHold]});
+assert.deepEqual(suppressGhosts(modeled,true,new Set([faintOctave])).removed,[faintDuringHold]);

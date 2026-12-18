@@ -20,8 +20,9 @@ export function losslessTempoCorrection(score,noteBpm,pulseBpm,count){
   try{
     const {voices,moved}=rebalanceScore(score,bpm,count,Array(count).fill('fixed'),Infinity);
     const before=score.slice(0,count),after=voices.slice(0,count);
-    const size=v=>v.reduce((sum,p)=>sum+p.mml.length,0);
-    if(moved||size(after)>size(before))return null;
+    // A few extra MML characters are not evidence against the independently
+    // corroborated pulse. Retain every exact playback and pasteability check.
+    if(moved)return null;
     for(let i=0;i<count;i++){
       if(before[i].mml.length<=2400&&after[i].mml.length>2400)return null;
       const a=timeline(before[i].mml), b=timeline(after[i].mml);
