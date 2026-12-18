@@ -1,3 +1,4 @@
+import {losslessTempoCorrection,applyPlaybackTempo} from './tempo-correction.js';
 import {compactScore} from './compact.js';
 import {energyBins,estimatePulse} from './pulse.js';
 import {scaleVolume} from './dynamics.js';
@@ -142,16 +143,24 @@ async function renderConversion(){
 function render(){
  scoreRevision++;stop();
  const mode=el('density').value;
- if(mode==='compact' && pulse===undefined)pulse=estimatePulse(envelope);
+ const audioOnly=files.length>0 && !files.some(f=>/\.midi?$/i.test(f.name));
+ const tryTempoCorrection=mode!=='compact' && audioOnly && (sourceBpm<70||sourceBpm>180);
+ if((mode==='compact'||tryTempoCorrection) && pulse===undefined)pulse=estimatePulse(envelope);
  const bpm=mode==='compact'?(pulse||sourceBpm):sourceBpm;
- const tempo=Number(el('tempo').value)||bpm;
+ const manual=Number(el('tempo').value);
+ const tempo=manual||bpm;
  if(tempo<32||tempo>255)throw Error('テンポは32〜255の範囲で設定してください。');
  const count=Number(el('parts').value),dynamic=el('dynamics').value==='on',minMs=Number(el('min-note').value);
- const nextScore=mode==='compact'
+ let nextScore=mode==='compact'
    ?compactScore(notes,bpm,Math.round(tempo),count,envelope,dynamic,minMs)
-   :arrangeScore(notes,bpm,Math.round(tempo),count,mode,minMs,dynamic,el('method').value==='spectral',el('rhythm').value);
+   :arrangeScore(notes,bpm,Math.round(tryTempoCorrection?bpm:tempo),count,mode,minMs,dynamic,el('method').value==='spectral',el('rhythm').value,audioOnly);
  if(!nextScore.some(v=>v.mml))throw Error('演奏できる音がありません。短い音を残すか、標準に戻してください。');
- appliedMode=mode;arrangementBpm=bpm;playBpm=tempo;appliedParts=count;
+ const corrected=tryTempoCorrection?losslessTempoCorrection(nextScore,bpm,pulse,count):null;
+ if(corrected)nextScore=corrected.voices;
+ const inferred=corrected?.bpm??bpm;
+ const playback=manual||inferred;
+ if(tryTempoCorrection&&manual&&manual!==inferred)nextScore=applyPlaybackTempo(nextScore,Math.round(manual));
+ appliedMode=mode;arrangementBpm=inferred;playBpm=playback;appliedParts=count;
  clearPages();voices=nextScore;renderVoices();
 }
 function updateRebalanceVisibility(){

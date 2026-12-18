@@ -24,3 +24,20 @@ assert.ok(pages.length>=2);
 assert.ok(pages.every(p=>p.voices.every(v=>v.mml.length<=2400)));
 assert.equal(pages.reduce((n,p)=>n+triples(p.voices[0].mml).length,0),2450);
 console.log('PASS mixed straight/triplet, repeated attacks, opt-in gap fill, and 2400-character split');
+
+// Small systematic audio-release overlap is not a chord. Preserve attacks
+// and source data, and leave the same fixture alone for MIDI or faithful mode.
+const overlap=Array.from({length:11},(_,i)=>({pitch:[60,62,64,65,67,65,64,62,60,60,62][i],start:i*.25,duration:i===10?.25:.275,velocity:.8,track:'audio'}));
+const copy=JSON.stringify(overlap);
+const toScore=(notes,rhythm,audio)=>arrangeScore(notes,120,120,3,'normal',0,false,false,rhythm,audio);
+const trimmed=toScore(overlap,'beats',true).map(p=>parseMML(p.mml));
+assert.deepEqual(trimmed[0].map(n=>n.pitch),overlap.map(n=>n.pitch));
+assert.equal(trimmed.slice(1).flat().length,0);
+assert.notDeepEqual(toScore(overlap,'beats',false),toScore(overlap,'beats',true));
+assert.deepEqual(toScore(overlap,'faithful',false),toScore(overlap,'faithful',true));
+const genuineLegato=overlap.map((n,i)=>i===4?{...n,duration:.34}:n);
+assert.deepEqual(toScore(genuineLegato,'beats',false),toScore(genuineLegato,'beats',true));
+const chord=[...overlap,{...overlap[0],pitch:48}];
+assert.deepEqual(toScore(chord,'beats',false),toScore(chord,'beats',true));
+assert.equal(JSON.stringify(overlap),copy);
+console.log('PASS narrow audio-only release cleanup, sustained legato and polyphony vetoes');

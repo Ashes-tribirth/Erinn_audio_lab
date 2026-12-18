@@ -20,6 +20,28 @@ function chord(){
  return bytes;
 }
 
+// Loosely played single-note audio: the note detector's releases can
+// overlap at transitions; the envelope's pulse is independently 120 BPM.
+function scaleWav(){
+ const rate=22050,n=Math.round(8.5*rate),bytes=Buffer.alloc(44+2*n);
+ bytes.write('RIFF');bytes.writeUInt32LE(bytes.length-8,4);bytes.write('WAVEfmt ',8);
+ bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(1,22);
+ bytes.writeUInt32LE(rate,24);bytes.writeUInt32LE(rate*2,28);
+ bytes.writeUInt16LE(2,32);bytes.writeUInt16LE(16,34);
+ bytes.write('data',36);bytes.writeUInt32LE(2*n,40);
+ const pitches=[72,74,76,77,79,76,74,72,74,76,72],durations=[.5,.5,.5,.5,1,1,.5,.5,.5,.5,2];
+ let at=.25;
+ for(let k=0;k<pitches.length;k++){
+  const d=durations[k],w=2*Math.PI*440*2**((pitches[k]-69)/12),base=Math.round(at*rate);
+  for(let i=0;i<Math.round(d*rate);i++){
+   const t=i/rate,s=.36*Math.min(1,t/.009,(d-t)/.045)*Math.exp(-1.25*t);
+   bytes.writeInt16LE(Math.round(28700*s*(Math.sin(w*t)+.26*Math.sin(2*w*t)+.12*Math.sin(3*w*t))),44+2*(base+i));
+  }
+  at+=d;
+ }
+ return {pitches,bytes};
+}
+
 const server=spawn('python3',['-u','-m','http.server','0','--bind','127.0.0.1','--directory','dist']);
 let browser;
 try{
@@ -175,6 +197,8 @@ try{
  // corrects timing but must not turn the repeated note into a tie.
  const rhythmMidi=Buffer.from('4d546864000000060000000100604d54726b0000001400903c605e803c0004903c605e803c0000ff2f00','hex');
  await page.setInputFiles('#files',{name:'near-beat.mid',mimeType:'audio/midi',buffer:rhythmMidi});
+ await page.getByText('near-beat.mid',{exact:true}).waitFor({state:'visible'});
+ await page.locator('#result').waitFor({state:'visible'});
  const faithful=await melody.inputValue();
  assert.equal(await page.inputValue('#rhythm'),'faithful');
  assert.equal(parseMML(faithful).length,2);
@@ -220,6 +244,29 @@ try{
  await page.click('#undo-score');
  assert.equal(await melody.inputValue(),full);
  console.log('PASS overflow options and reversible cut');
+ if(!await page.locator('#rhythm').isVisible())await page.locator('summary').first().click();
+ await page.selectOption('#rhythm','beats');
+ await page.selectOption('#method','ai');
+ const {pitches,bytes}=scaleWav();
+ await page.setInputFiles('#files',{name:'single-line.wav',mimeType:'audio/wav',buffer:bytes});
+ await page.locator('#summary').filter({hasText:/11音を採譜/}).waitFor({state:'visible',timeout:45000});
+ assert.match(await page.innerText('#summary'),/推定 120 BPM ／ 演奏 120 BPM/);
+ const readAudioParts=()=>page.locator('#voices textarea').evaluateAll(xs=>xs.map(x=>x.value));
+ const audioParts=await readAudioParts();
+ const audioAttacks=audioParts.flatMap(parseMML).sort((x,y)=>x.start-y.start);
+ assert.deepEqual(audioAttacks.map(n=>n.pitch),pitches);
+ await page.locator('#tempo').fill('120');
+ await page.locator('#rebuild').click();
+ assert.deepEqual(await readAudioParts(),audioParts);
+ await page.locator('#tempo').fill('90');
+ await page.locator('#rebuild').click();
+ assert.match(await page.innerText('#summary'),/推定 120 BPM ／ 演奏 90 BPM/);
+ assert.deepEqual(await readAudioParts(),audioParts.map(mml=>mml.replace(/^T120/,'T90')));
+ await page.locator('#tempo').fill('');
+ await page.locator('#rebuild').click();
+ assert.deepEqual(await readAudioParts(),audioParts);
+ console.log('PASS monophonic audio melody, lossless octave correction and manual tempo');
+
  // A fresh tab simulates the marker left behind by a terminated analysis.
  const recovery=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  recovery.on('pageerror',e=>errors.push(e.message));

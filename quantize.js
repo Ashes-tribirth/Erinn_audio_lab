@@ -78,3 +78,25 @@ export function tidyRhythm(voices, mode, beatTicks=48) {
     if(gap>0 && gap<=beatTicks/8 && event.end-event.start>=step)event.end=next;
   }
 }
+
+// Audio transcription can leave a tiny overlapping release on each note of
+// a monophonic phrase. Only clean a repeated pattern, before voice allocation.
+// A substantial overlap, near-simultaneous attack, or second track is a veto.
+export function trimReleaseBleed(notes,mode){
+  if((mode!=='beats'&&mode!=='tidy')||notes.length<4)return notes;
+  const sorted=notes.map((note,index)=>({note,index})).sort((a,b)=>a.note.start-b.note.start);
+  const track=sorted[0].note.track, trims=[];
+  if(sorted.some(({note:n})=>n.track!==track||!Number.isFinite(n.start)||!Number.isFinite(n.duration)||n.duration<=0))return notes;
+  for(let i=0;i+1<sorted.length;i++){
+    const {note:n,index}=sorted[i], next=sorted[i+1].note;
+    const duration=next.start-n.start, overlap=n.duration-duration;
+    if(duration<.08)return notes;
+    if(overlap<=.001)continue;
+    if(overlap>Math.min(.045,.20*duration,.20*next.duration))return notes;
+    trims.push([index,duration]);
+  }
+  if(trims.length<3||trims.length<(notes.length-1)*.6)return notes;
+  const result=notes.slice();
+  for(const [index,duration] of trims)result[index]={...notes[index],duration};
+  return result;
+}
