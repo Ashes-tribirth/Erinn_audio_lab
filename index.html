@@ -28,8 +28,9 @@
 <label>音の強弱<select id="dynamics">
 <option value="on">強弱を反映（文字数に応じて簡略化）</option>
 <option value="off">均一（従来どおり）</option></select></label>
-<label>伴奏の密度<select id="density">
+<label>編曲方式<select id="density">
 <option value="normal">標準</option>
+<option value="compact">全曲優先（音を整理して文字数を節約）</option>
 <option value="clear">すっきり（混み合う伴奏音を減らす）</option>
 </select></label>
 <label>伴奏の短い音<select id="min-note">
@@ -44,7 +45,8 @@
 <option value="spectral">周波数解析（AI不要）</option></select></label>
 <label>採譜感度（標準・周波数解析）<input id="sense" type="range" min="0" max="100" value="30"></label>
 <label>演奏テンポ（BPM）<input id="tempo" type="number" min="32" max="255" placeholder="自動"></label></div>
-<p>楽器は選ぶとすぐに反映されます。伴奏の密度と短い音の扱いは「設定を反映」で変更できます。すっきりは3パート以上で有効です。</p>
+<p>楽器は選ぶとすぐに反映されます。編曲方式と短い音の扱いは「設定を反映」で変更できます。すっきりは3パート以上で有効です。</p>
+<p id="compact-hint" hidden>全曲優先は音の位置と長さを拍に合わせ、弱い音や重なる音を減らします。曲によっては上限を超えます。元のタイミングを重視する場合は「標準」を選んでください。</p>
 <button id="rebuild">設定を反映</button></details></section>
 
 <div class="draft">
@@ -69,8 +71,10 @@
 <button id="save-all">全パートのMML保存</button>
 </div>
 <section id="overflow-options" hidden>
-<h3>2,400文字を超えたとき</h3>
+<h3>文字数の調整</h3>
 <div class="tools">
+<button id="back-arrangement" hidden>前の編曲に戻す</button>
+<button id="try-compact" hidden>全曲優先で編曲し直す</button>
 <button id="rebalance">全曲を残して圧縮</button>
 <button id="trim-score">上限で切り捨てる</button>
 <button id="undo-score" hidden>元の全曲に戻す</button>
@@ -89,5 +93,5 @@
 <p>全パートのMML保存では、表示中の各パートを順番にカンマで区切り、1つの .mml ファイルにまとめます。ゲーム内には各欄から個別にコピーしてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js"></script>
-<script defer id="app-script" src="./app.js?v=20261218-split1"></script>
+<script defer id="app-script" src="./app.js?v=20261218-mix2"></script>
 </html>

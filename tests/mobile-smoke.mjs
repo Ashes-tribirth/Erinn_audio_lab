@@ -119,6 +119,14 @@ try{
   await page.locator('#stop').tap();
   await measure(v=>v<.00001);
  }
+ await page.selectOption('#density','compact');
+ await page.click('#rebuild');
+ assert.match(await page.innerText('#summary'),/全曲優先/);
+ const compact=await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value));
+ assert(compact.flatMap(s=>parseMML(s)).length>=2);
+ await page.selectOption('#density','normal');
+ await page.click('#rebuild');
+ assert.deepEqual(await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value)),parts);
  const hasRuntime=()=>page.evaluate(()=>performance.getEntriesByType('resource').some(r=>r.name.endsWith('/pitch-runtime.js')));
  assert.equal(await hasRuntime(),false);
  await page.selectOption('#method','ai');
@@ -171,6 +179,10 @@ try{
  await page.locator('#trim-score').waitFor({state:'visible'});
  const full=await melody.inputValue();
  assert(full.length>2400);
+ await page.click('#try-compact');
+ assert.match(await page.innerText('#summary'),/全曲優先/);
+ await page.click('#back-arrangement');
+ assert.equal(await melody.inputValue(),full);
  await page.locator('#trim-score').click();
  await page.locator('#score-page').waitFor({state:'visible'});
  const first=await melody.inputValue();

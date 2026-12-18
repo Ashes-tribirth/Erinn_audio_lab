@@ -126,34 +126,55 @@ async function basicPitch(samples, sensitivity, progress) {
   return out;
 }
 
-// In-place radix-2 FFT on a Hann-windowed frame.
-function powerSpectrum(samples, center, re, im, window, powers) {
-  const size=re.length;
-  im.fill(0);
+// All frames share the same FFT permutation and rotations. Keep the
+// rotations in double precision to match the original per-frame recurrence.
+function fftPlan(size) {
+  const reverse=new Uint16Array(size);
   for(let i=0,j=0;i<size;i++) {
-    re[j]=(samples[center+i-size/2] || 0)*window[i];
+    reverse[i]=j;
     let bit=size>>1;
     while(j&bit){j^=bit;bit>>=1;}
     j^=bit;
   }
-  for(let span=2;span<=size;span*=2) {
-    const angle=-2*Math.PI/span, dr=Math.cos(angle), di=Math.sin(angle);
-    for(let i=0;i<size;i+=span) {
-      let wr=1,wi=0;
-      for(let j=i;j<i+span/2;j++) {
-        const k=j+span/2, real=re[k]*wr-im[k]*wi, imag=re[k]*wi+im[k]*wr;
+  const cos=new Float64Array(size),sin=new Float64Array(size);
+  for(let half=1;half<size;half*=2) {
+    const angle=-Math.PI/half, dr=Math.cos(angle), di=Math.sin(angle);
+    let wr=1,wi=0;
+    for(let k=half;k<2*half;k++) {
+      cos[k]=wr;sin[k]=wi;
+      const next=wr*dr-wi*di;
+      wi=wr*di+wi*dr;wr=next;
+    }
+  }
+  return {reverse,cos,sin};
+}
+
+// In-place radix-2 FFT on a Hann-windowed frame.
+function powerSpectrum(samples, center, re, im, window, powers, plan) {
+  const size=re.length,offset=center-size/2;
+  const {reverse,cos,sin}=plan;
+  im.fill(0);
+  for(let i=0;i<size;i++) re[reverse[i]]=(samples[offset+i] || 0)*window[i];
+  for(let half=1;half<size;half*=2) {
+    for(let i=0;i<size;i+=2*half) {
+      for(let j=i,t=half;j<i+half;j++,t++) {
+        const wr=cos[t],wi=sin[t],k=j+half;
+        const real=re[k]*wr-im[k]*wi, imag=re[k]*wi+im[k]*wr;
         re[k]=re[j]-real; im[k]=im[j]-imag;
         re[j]+=real; im[j]+=imag;
-        const next=wr*dr-wi*di;
-        wi=wr*di+wi*dr;wr=next;
       }
     }
   }
-  for(let i=0;i<powers.length;i++) powers[i]=Math.hypot(re[i],im[i]);
+  let max=0;
+  for(let i=0;i<powers.length;i++){
+    powers[i]=Math.hypot(re[i],im[i]);
+    max=Math.max(max,powers[i]);
+  }
+  return max;
 }
 
 async function spectral(samples,sensitivity,progress) {
-  const size=4096, hop=441;
+  const size=4096, hop=441, plan=fftPlan(size);
   const re=new Float32Array(size), im=new Float32Array(size), power=new Float32Array(size/2);
   const window=Float32Array.from(re,(_,i)=>.5-.5*Math.cos(2*Math.PI*i/size));
   const active=new Map(), out=[];
@@ -173,11 +194,11 @@ async function spectral(samples,sensitivity,progress) {
     out.push({pitch,start,duration:stop-start,velocity:Math.min(1,note.peak/180)});
   }
   for(let center=0;center<samples.length;center+=hop) {
-    powerSpectrum(samples,center,re,im,window,power);
-    const max=Math.max(...power), peaks=[];
+    const max=powerSpectrum(samples,center,re,im,window,power,plan);
+    const threshold=Math.max(1.25,max*(.2-.14*sensitivity)),peaks=[];
     for(let k=5;k<980;k++) {
       const amp=power[k];
-      if(amp<Math.max(1.25,max*(.2-.14*sensitivity)) || amp<=power[k-1] || amp<=power[k+1])continue;
+      if(amp<threshold || amp<=power[k-1] || amp<=power[k+1])continue;
       const a=Math.log(power[k-1]+1e-9), b=Math.log(amp+1e-9), c=Math.log(power[k+1]+1e-9);
       const hz=(k+.5*(a-c)/(a-2*b+c))*RATE/size;
       const pitch=Math.round(69+12*Math.log2(hz/440));
