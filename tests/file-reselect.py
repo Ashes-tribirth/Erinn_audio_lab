@@ -7,16 +7,16 @@ s=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(SimpleHTTPRequestHandler
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/tmp/chromium',args=['--no-sandbox']);p=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True);p.goto('http://127.0.0.1:'+str(s.server_port))
  for i in range(2):
-  p.locator('#files').set_input_files(str(audio));p.locator('#result').wait_for(state='visible',timeout=90000)
+  p.locator('#files').set_input_files(str(audio));p.locator('#rebuild').click();p.locator('#result').wait_for(state='visible',timeout=90000)
   assert p.locator('#files').input_value()=='';assert p.locator('textarea').first.input_value()
   print('PASS selection',i+1,'same MP3 converted',flush=True)
  assert 'ensemble.mp3' in p.locator('#original').inner_text()
  for i in range(2):
   p.locator('#files').set_input_files({'name':'bad.wav','mimeType':'audio/wav','buffer':b'bad'})
-  p.wait_for_function("document.getElementById('status').textContent.includes('再生できません')")
+  p.locator('#rebuild').click();p.locator('#status',has_text='再生できません').wait_for()
   assert p.locator('#files').input_value()==''
  print('PASS failed file can be selected again with a clear error',flush=True)
  p.evaluate("()=>{File.prototype.arrayBuffer=function(){return Promise.reject(Error('Load failed'))}}")
- p.locator('#files').set_input_files(str(audio));p.wait_for_function("document.getElementById('status').textContent.includes('読み込めません')");assert p.locator('#files').is_enabled()
+ p.locator('#files').set_input_files(str(audio));p.locator('#rebuild').click();p.locator('#status',has_text='読み込めません').wait_for();assert p.locator('#files').is_enabled()
  print('PASS failed file read explains the issue and enables retry',flush=True);b.close()
 s.shutdown()

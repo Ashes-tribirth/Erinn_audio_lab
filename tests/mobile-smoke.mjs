@@ -48,7 +48,8 @@ try{
  const [line]=await once(server.stdout,'data');
  const port=String(line).match(/port (\d+)/)[1];
  browser=await chromium.launch({channel:'chrome'});
- const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const page=await context.newPage();
  const errors=[];
  page.on('request',req=>{
   const u=new URL(req.url());
@@ -79,10 +80,21 @@ try{
    return max;
   };
  });
- await page.goto('http://127.0.0.1:'+port);
+ const url='http://127.0.0.1:'+port;
+ await page.goto(url);
+ assert(await page.locator('#rebuild').isDisabled());
+ async function stageAndConvert(name,mimeType,buffer){
+  await page.setInputFiles('#files',{name,mimeType,buffer});
+  await page.getByText(name,{exact:true}).waitFor({state:'visible'});
+  assert(await page.locator('#result').isHidden());
+  assert(await page.locator('#progress').isHidden());
+  assert.equal(await page.locator('#rebuild').innerText(),'変換する');
+  assert.equal(await page.locator('#files').inputValue(),'');
+  await page.locator('#rebuild').click();
+ }
  await page.locator('summary').first().click();
  await page.selectOption('#method','spectral');
- await page.setInputFiles('#files',{name:'chord.wav',mimeType:'audio/wav',buffer:chord()});
+ await stageAndConvert('chord.wav','audio/wav',chord());
  await page.locator('#result').waitFor({state:'visible'});
  const parts=await page.locator('#voices textarea').evaluateAll(nodes=>nodes.map(n=>n.value));
  const instruments=()=>page.locator('#voices [data-voice-key]').evaluateAll(ns=>ns.map(n=>n.value));
@@ -165,6 +177,8 @@ try{
  const before=await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value));
  await page.reload();
  await page.click('#restore');
+ assert(await page.locator('#rebuild').isDisabled());
+ assert.equal(await page.locator('#original').innerText(),'');
  assert.deepEqual(await instruments(),Array(6).fill('バイオリン'));
  assert.equal(await page.inputValue('#all-instruments'),'バイオリン');
  assert.deepEqual(await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value)),before);
@@ -175,7 +189,7 @@ try{
  console.log('PASS draft reload and deletion');
  // Two MIDI notes with different attack velocities, same duration.
  const midi=Buffer.from('4d546864000000060000000100604d54726b0000001400903c1860803c0000903e7860803e0000ff2f00','hex');
- await page.setInputFiles('#files',{name:'levels.mid',mimeType:'audio/midi',buffer:midi});
+ await stageAndConvert('levels.mid','audio/midi',midi);
  await page.locator('#result').waitFor({state:'visible'});
  const melody=page.locator('#voices textarea').first();
  const levels=await melody.inputValue();
@@ -196,7 +210,7 @@ try{
  // Two near-quarter attacks of the same pitch: the selected rhythm setting
  // corrects timing but must not turn the repeated note into a tie.
  const rhythmMidi=Buffer.from('4d546864000000060000000100604d54726b0000001400903c605e803c0004903c605e803c0000ff2f00','hex');
- await page.setInputFiles('#files',{name:'near-beat.mid',mimeType:'audio/midi',buffer:rhythmMidi});
+ await stageAndConvert('near-beat.mid','audio/midi',rhythmMidi);
  await page.getByText('near-beat.mid',{exact:true}).waitFor({state:'visible'});
  await page.locator('#result').waitFor({state:'visible'});
  const faithful=await melody.inputValue();
@@ -214,7 +228,7 @@ try{
  const data=Buffer.concat([...Array(2450).fill(track),Buffer.from('00ff2f00','hex')]);
  const header=Buffer.from('4d546864000000060000000100604d54726b00000000','hex');
  header.writeUInt32BE(data.length,18);
- await page.setInputFiles('#files',{name:'long.mid',mimeType:'audio/midi',buffer:Buffer.concat([header,data])});
+ await stageAndConvert('long.mid','audio/midi',Buffer.concat([header,data]));
  await page.locator('#score-page').waitFor({state:'visible'});
  assert.match(await page.innerText('#page-info'),/全2枚/);
  assert.match(await page.innerText('#status'),/音を間引かず2枚/);
@@ -248,7 +262,7 @@ try{
  await page.selectOption('#rhythm','beats');
  await page.selectOption('#method','ai');
  const {pitches,bytes}=scaleWav();
- await page.setInputFiles('#files',{name:'single-line.wav',mimeType:'audio/wav',buffer:bytes});
+ await stageAndConvert('single-line.wav','audio/wav',bytes);
  await page.locator('#summary').filter({hasText:/11音を採譜/}).waitFor({state:'visible',timeout:45000});
  assert.match(await page.innerText('#summary'),/推定 120 BPM ／ 演奏 120 BPM/);
  const readAudioParts=()=>page.locator('#voices textarea').evaluateAll(xs=>xs.map(x=>x.value));
@@ -267,8 +281,55 @@ try{
  assert.deepEqual(await readAudioParts(),audioParts);
  console.log('PASS monophonic audio melody, lossless octave correction and manual tempo');
 
+ // Two files picked during startup: the latest is staged, and there is
+ // no implicit conversion when the delayed script becomes ready.
+ const preboot=await context.newPage();
+ let releaseApp;
+ const gate=new Promise(resolve=>{releaseApp=resolve});
+ try{
+  await preboot.route('**/app.js?*',async route=>{await gate;await route.continue()});
+  await preboot.goto(url,{waitUntil:'commit'});
+  const file=preboot.locator('#files');
+  await file.waitFor({state:'visible'});
+  await file.setInputFiles({name:'earlier.wav',mimeType:'audio/wav',buffer:Buffer.from('not a wav')});
+  await preboot.locator('#status').filter({hasText:'受け付けました'}).waitFor({state:'visible'});
+  const last=Buffer.from('4d546864000000060000000100604d54726b0000000c009041606080410000ff2f00','hex');
+  await file.setInputFiles({name:'later.mid',mimeType:'audio/midi',buffer:last});
+  assert(await preboot.locator('#rebuild').isDisabled());
+  releaseApp();
+  await preboot.getByText('later.mid',{exact:true}).waitFor({state:'visible'});
+  assert.equal(await preboot.getByText('earlier.wav',{exact:true}).count(),0);
+  assert(await preboot.locator('#result').isHidden());
+  assert(await preboot.locator('#progress').isHidden());
+  await preboot.selectOption('#parts','1');
+  await preboot.selectOption('#all-instruments','フルート');
+  await preboot.locator('#tempo').fill('90');
+  await preboot.locator('#rebuild').click();
+  await preboot.locator('#result').waitFor({state:'visible'});
+  let mml=await preboot.getByLabel('メロディのMML',{exact:true}).inputValue();
+  assert.match(mml,/^T90/);
+  assert.deepEqual(parseMML(mml).map(n=>n.pitch),[65]);
+  assert.equal(await preboot.locator('#voices [data-voice-key]').first().inputValue(),'フルート');
+  assert.equal(await preboot.locator('#voices textarea').count(),1);
+  await file.setInputFiles({name:'later.mid',mimeType:'audio/midi',buffer:last});
+  await preboot.locator('#status').filter({hasText:'音源を選択しました'}).waitFor({state:'visible'});
+  assert(await preboot.locator('#result').isHidden());
+  assert.equal(await file.inputValue(),'');
+  await preboot.locator('#rebuild').click();
+  await preboot.locator('#result').waitFor({state:'visible'});
+  assert.equal(await preboot.getByLabel('メロディのMML',{exact:true}).inputValue(),mml);
+  await file.setInputFiles({name:'broken.wav',mimeType:'audio/wav',buffer:Buffer.from('not a wav')});
+  await preboot.getByText('broken.wav',{exact:true}).waitFor({state:'visible'});
+  assert(await preboot.locator('#result').isHidden());
+  await preboot.locator('#rebuild').click();
+  await preboot.locator('#status').filter({hasText:'再生できません'}).waitFor({state:'visible'});
+  assert(await preboot.locator('#rebuild').isEnabled());
+  assert.equal(await preboot.locator('#rebuild').innerText(),'変換する');
+  console.log('PASS staged startup, pre-conversion settings, same-file selection and retry');
+ }finally{releaseApp();await preboot.close()}
+
  // A fresh tab simulates the marker left behind by a terminated analysis.
- const recovery=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const recovery=await context.newPage();
  recovery.on('pageerror',e=>errors.push(e.message));
  try{
   await recovery.goto('http://127.0.0.1:'+port);

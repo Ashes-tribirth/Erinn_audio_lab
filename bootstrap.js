@@ -9,7 +9,7 @@
   var selected=Array.prototype.slice.call(input.files||[]);
   if(!selected.length)return;
   boot.files=selected;input.value='';
-  status.textContent='音源を受け付けました。アプリの準備が終わり次第、採譜を始めます…';
+  status.textContent='音源を受け付けました。準備ができたら設定・変換できます。';
  });
  window.addEventListener('error',function(event){if(!boot.ready&&(!event.target.src || event.target.id==='app-script'))boot.fail()},true);
  setTimeout(function(){if(!boot.ready){status.textContent='アプリの準備に時間がかかっています。通信を確認してお待ちください。';retry.hidden=false;}},15000);

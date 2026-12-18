@@ -14,7 +14,7 @@ s=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Handler,directory=root/'
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/tmp/chromium',args=['--no-sandbox']);p=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
  p.goto('http://127.0.0.1:'+str(s.server_port),wait_until='commit');p.locator('#files').wait_for(state='attached');p.locator('#files').set_input_files(str(root/'qa-fixtures'/'ensemble.mp3'))
- assert '受け付けました' in p.locator('#status').inner_text();p.locator('#result').wait_for(state='visible',timeout=90000);assert p.locator('textarea').first.input_value();print('PASS file selected during slow startup converts after app loads',flush=True)
+ assert '受け付けました' in p.locator('#status').inner_text();p.get_by_text('ensemble.mp3',exact=True).wait_for();assert p.locator('#result').is_hidden();p.locator('#rebuild').click();p.locator('#result').wait_for(state='visible',timeout=90000);assert p.locator('textarea').first.input_value();print('PASS file selected during slow startup waits for explicit conversion after app loads',flush=True)
  p.close();Handler.mode='fail';p=b.new_page();p.goto('http://127.0.0.1:'+str(s.server_port),wait_until='load');assert '読み込めませんでした' in p.locator('#status').inner_text();assert p.locator('#retry-app').is_visible();print('PASS failed application load displays retry instead of doing nothing',flush=True)
  b.close()
 s.shutdown()

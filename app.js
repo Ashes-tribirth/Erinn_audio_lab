@@ -139,6 +139,7 @@ el('trim-score').onclick=()=>splitForGame();
 async function renderConversion(){
  render();
  if(appliedMode==='normal'&&voices.some(v=>v.mml.length>2400))await splitForGame(true);
+ el('rebuild').textContent='設定を反映';
 }
 function render(){
  scoreRevision++;stop();
@@ -212,12 +213,18 @@ function renderVoices(){
  status(tooLong||rangeProblem?'文字数または音域に問題があるパートがあります。':'楽譜ができました。');
 }
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
+const conversionControls=['files','rebuild','method','sense','restore','parts','tempo','rhythm','density','dynamics','min-note','all-instruments','play'];
+function setConverting(active){
+ for(const id of conversionControls)el(id).disabled=active;
+ if(!active)updateModeHint();
+}
 async function convert(){
  if(!files.length)throw Error('先に音源を選んでください。');
  el('switch-spectral').hidden=el('switch-ai').hidden=true;stop();
- const key=el('method').value+el('sense').value;if(notes.length&&sourceKey===key){await renderConversion();return}
+ const key=el('method').value+el('sense').value;
+ if(notes.length&&sourceKey===key){setConverting(true);try{await renderConversion()}finally{setConverting(false)}return}
  const pending=[];let midiTempo,activeClient,energy=null;el('progress').hidden=false;el('progress').value=0;el('result').hidden=true;
- for(const id of ['files','rebuild','method','sense','restore'])el(id).disabled=true;
+ setConverting(true);
  try{
  for(let i=0;i<files.length;i++){const f=files[i];let analysisStarted,downloadStarted;
  const report=v=>{if(!Number.isFinite(v))return;analysisStarted??=performance.now();el('progress').value=v;const eta=remainingText(v,1,(performance.now()-analysisStarted)/1000);status(v===0&&el('method').value==='ai'?f.name+' のAIモデルを準備中…':f.name+' を採譜中　'+Math.round(v*100)+'%（'+eta+'）')};
@@ -260,9 +267,19 @@ async function convert(){
   }
   throw error;
  }finally{try{sessionStorage.removeItem(marker)}catch{}
- el('cancel-ai').hidden=true;activeClient?.close();el('progress').hidden=true;for(const id of ['files','rebuild','method','sense','restore'])el(id).disabled=false}
+ el('cancel-ai').hidden=true;activeClient?.close();el('progress').hidden=true;setConverting(false)}
 }
-async function choose(list){scoreRevision++;stop();voiceInstruments.clear();allInstruments.value=defaultInstrument;voiceVolumes.clear();for(const u of urls)URL.revokeObjectURL(u);urls=[];clearPages();files=list;envelope=null;pulse=null;notes=[];voices=[];el('original').replaceChildren();el('result').hidden=true;for(const f of files)original(f);await convert()}
+async function choose(list){
+ scoreRevision++;stop();
+ voiceInstruments.clear();allInstruments.value=defaultInstrument;voiceVolumes.clear();
+ for(const u of urls)URL.revokeObjectURL(u);
+ urls=[];clearPages();files=list;envelope=null;pulse=null;notes=[];voices=[];sourceKey='';
+ el('original').replaceChildren();el('result').hidden=true;
+ el('switch-spectral').hidden=el('switch-ai').hidden=true;
+ for(const file of files)original(file);
+ const button=el('rebuild');button.textContent='変換する';button.disabled=false;
+ status('音源を選択しました。設定を確認して「変換する」を押してください。');
+}
 el('files').onchange=()=>{const selected=[...el('files').files];el('files').value='';if(selected.length)choose(selected).catch(e=>status(e.message))};
 el('try-compact').onclick=()=>{
  const previous=el('density').value;
@@ -324,6 +341,7 @@ restore.onclick=()=>{
  stop();scoreRevision++;
  for(const u of urls)URL.revokeObjectURL(u);
  urls=[];files=[];envelope=null;pulse=null;notes=[];sourceKey='';
+ el('rebuild').disabled=true;el('rebuild').textContent='変換する';
  el('original').replaceChildren();el('switch-spectral').hidden=el('switch-ai').hidden=true;
  clearPages();voices=draft.voices;appliedParts=draft.parts;playBpm=draft.bpm;
  el('parts').value=String(appliedParts);el('tempo').value='';

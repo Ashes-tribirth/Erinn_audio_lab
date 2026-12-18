@@ -7,15 +7,15 @@
 
 <header>
 <div class="brand">♫　Erinn Audio Lab</div><h1>音源から、<br>エリンの楽譜へ。</h1>
-<p>曲を選ぶと、マビノギモバイル用の演奏パートに編曲します。</p></header>
+<p>曲を選び、設定を確認して変換すると、マビノギモバイル用の演奏パートができます。</p></header>
 
 <section><h2>音源</h2>
 <label class="drop">曲を選ぶ<input type="file" id="files" accept=".mp3,.wav,.mid,.midi,audio/*" multiple></label>
 <p>MP3・WAV・MIDI 対応。ステムは曲の開始位置をそろえて、まとめて選んでください。音源は端末内で処理します。</p>
 <div id="original"></div></section>
 
-<section>
-<details><summary>演奏・採譜の設定</summary>
+<section aria-labelledby="conversion-settings">
+<h2 id="conversion-settings">変換の設定</h2>
 <div class="grid">
 <label>使用パート数<select id="parts">
 <option value="1">1パート</option>
@@ -25,6 +25,15 @@
 <option value="5">5パート</option>
 <option value="6">6パート</option></select></label>
 <label>全パートの試聴楽器（一括変更）<select id="all-instruments"></select></label>
+<label>音符のタイミング<select id="rhythm">
+<option value="faithful">原音のタイミングを残す</option>
+<option value="beats">拍に合わせる</option>
+<option value="tidy">拍に合わせ、短い隙間をつなぐ</option>
+</select></label>
+<label>演奏テンポ（BPM）<input id="tempo" type="number" min="32" max="255" placeholder="自動"></label>
+</div>
+<details><summary>詳しい演奏・採譜の設定</summary>
+<div class="grid">
 <label>音の強弱<select id="dynamics">
 <option value="on">強弱を反映（文字数に応じて簡略化）</option>
 <option value="off">均一（従来どおり）</option></select></label>
@@ -32,11 +41,6 @@
 <option value="normal">標準</option>
 <option value="compact">全曲優先（音を整理して文字数を節約）</option>
 <option value="clear">すっきり（混み合う伴奏音を減らす）</option>
-</select></label>
-<label>音符のタイミング<select id="rhythm">
-<option value="faithful">原音のタイミングを残す</option>
-<option value="beats">拍に合わせる</option>
-<option value="tidy">拍に合わせ、短い隙間をつなぐ</option>
 </select></label>
 <label>伴奏の短い音<select id="min-note">
 <option value="0">残す（標準）</option>
@@ -49,11 +53,19 @@
 <option value="dettato">精密採譜 dettato（試験版・本体約64MB・長時間）</option>
 <option value="spectral">周波数解析（AI不要）</option></select></label>
 <label>採譜感度（標準・周波数解析）<input id="sense" type="range" min="0" max="100" value="30"></label>
-<label>演奏テンポ（BPM）<input id="tempo" type="number" min="32" max="255" placeholder="自動"></label></div>
-<p>楽器は選ぶとすぐに反映されます。編曲方式、音符のタイミング、短い音の扱いは「設定を反映」で変更できます。すっきりは3パート以上で有効です。</p>
+</div>
+<p>変換後も設定を変更できます。試聴楽器は選ぶとすぐに反映され、その他は「設定を反映」を押すと変わります。すっきりは3パート以上で有効です。</p>
 <p>演奏テンポは推定テンポを基準に速さを変えます。音声の拍補正では、単旋律で続くごく短い音の重なりも整えます。音のつながりを残したい場合は「原音のタイミングを残す」を選んでください。</p>
 <p id="compact-hint" hidden>全曲優先は音の位置と長さを拍に合わせ、弱い音や重なる音を減らします。曲によっては上限を超えます。元のタイミングを重視する場合は「標準」を選んでください。</p>
-<button id="rebuild">設定を反映</button></details></section>
+</details>
+<p><button id="rebuild" type="button" disabled>変換する</button></p>
+<div role="status" aria-live="polite" id="status">アプリを準備しています…</div>
+<button hidden id="retry-app" type="button">アプリを再読み込み</button>
+<progress hidden id="progress" max="1"></progress>
+<button hidden id="cancel-ai">精密採譜を中止</button>
+<button hidden id="switch-spectral">AIなしで採譜し直す</button>
+<button hidden id="switch-ai">標準AIで採譜し直す</button>
+</section>
 
 <div class="draft">
 <label><input id="autosave" type="checkbox">完成した楽譜をこのブラウザに自動保存（最新1件）</label>
@@ -61,12 +73,6 @@
 <button hidden id="restore">前回の楽譜を復元</button>
 <button hidden id="forget">保存データを削除</button>
 <span id="saved" role="status"></span></div>
-<div role="status" aria-live="polite" id="status">アプリを準備しています…</div>
-<button hidden id="retry-app" type="button">アプリを再読み込み</button>
-<progress hidden id="progress" max="1"></progress>
-<button hidden id="cancel-ai">精密採譜を中止</button>
-<button hidden id="switch-spectral">AIなしで採譜し直す</button>
-<button hidden id="switch-ai">標準AIで採譜し直す</button>
 <section id="result" hidden><h2>演奏用の楽譜</h2>
 <p id="summary"></p>
 <p id="preview-status" role="status" aria-live="polite"></p>
@@ -98,6 +104,6 @@
 <p>各パートの楽器は試聴中にも切り替えられます。楽器音は汎用のサウンドフォントによる近似で、マビモバの音色とは異なります。MMLを楽譜の対応するパートに貼り付けてください。</p>
 <p>全パートのMML保存では、表示中の各パートを順番にカンマで区切り、1つの .mml ファイルにまとめます。ゲーム内には各欄から個別にコピーしてください。</p>
 <div id="voices"></div></section></main>
-<script src="./bootstrap.js"></script>
-<script defer id="app-script" src="./app.js?v=20261218-rhythm2"></script>
+<script src="./bootstrap.js?v=20261218-steps1"></script>
+<script defer id="app-script" src="./app.js?v=20261218-steps1"></script>
 </html>
