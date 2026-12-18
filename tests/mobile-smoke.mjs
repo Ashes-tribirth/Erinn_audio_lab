@@ -176,6 +176,15 @@ try{
  const header=Buffer.from('4d546864000000060000000100604d54726b00000000','hex');
  header.writeUInt32BE(data.length,18);
  await page.setInputFiles('#files',{name:'long.mid',mimeType:'audio/midi',buffer:Buffer.concat([header,data])});
+ await page.locator('#score-page').waitFor({state:'visible'});
+ assert.match(await page.innerText('#page-info'),/全2枚/);
+ assert.match(await page.innerText('#status'),/音を間引かず2枚/);
+ const autoFirst=await melody.inputValue();
+ await page.selectOption('#score-page','1');
+ const autoSecond=await melody.inputValue();
+ assert(autoFirst.length<=2400 && autoSecond.length<=2400);
+ assert.equal(parseMML(autoFirst).length+parseMML(autoSecond).length,2450);
+ await page.click('#undo-score');
  await page.locator('#trim-score').waitFor({state:'visible'});
  const full=await melody.inputValue();
  assert(full.length>2400);

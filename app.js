@@ -104,7 +104,7 @@ function showPage(){
  const page=pages[i];
  if(!page)return;
  stop();scoreRevision++;voices=page.voices;renderVoices();
- el('page-info').textContent='表示中の範囲のみを出力します。自動保存は全曲です。'+
+ el('page-info').textContent='全'+pages.length+'枚。表示中の範囲のみを出力します。自動保存は全曲です。'+
    (page.cuts || pages[i-1]?.cuts?'境界をまたぐ音は分けて演奏します。':'');
 }
 el('score-page').onchange=showPage;
@@ -112,7 +112,7 @@ el('undo-score').onclick=()=>{
  if(!originalScore)return;
  stop();scoreRevision++;voices=originalScore;originalScore=null;pages=[];renderVoices();
 };
-el('trim-score').onclick=async()=>{
+async function splitForGame(automatic=false){
  stop();const rev=scoreRevision;
  const data={split:true,voices,bpm:Math.round(playBpm)};
  el('trim-score').disabled=true;
@@ -130,9 +130,15 @@ el('trim-score').onclick=async()=>{
   const select=el('score-page');select.replaceChildren();
   pages.forEach((p,i)=>select.add(new Option((i?'続き '+i:'先頭')+'　'+clock(p.start)+'〜'+clock(p.end),String(i))));
   select.selectedIndex=0;showPage();
- }catch(e){if(rev===scoreRevision)status(e.message)}
+  if(automatic)status('全パートが2,400文字以内になるよう、音を間引かず'+pages.length+'枚に分けました。');
+ }catch(e){if(rev===scoreRevision)status('楽譜を分割できませんでした。'+e.message)}
  finally{el('trim-score').disabled=false}
-};
+}
+el('trim-score').onclick=()=>splitForGame();
+async function renderConversion(){
+ render();
+ if(appliedMode==='normal'&&voices.some(v=>v.mml.length>2400))await splitForGame(true);
+}
 function render(){
  scoreRevision++;stop();
  const mode=el('density').value;
@@ -200,7 +206,7 @@ function original(file){const p=dom('div');p.append(dom('strong',file.name));if(
 async function convert(){
  if(!files.length)throw Error('先に音源を選んでください。');
  el('switch-spectral').hidden=el('switch-ai').hidden=true;stop();
- const key=el('method').value+el('sense').value;if(notes.length&&sourceKey===key){render();return}
+ const key=el('method').value+el('sense').value;if(notes.length&&sourceKey===key){await renderConversion();return}
  const pending=[];let midiTempo,activeClient,energy=null;el('progress').hidden=false;el('progress').value=0;el('result').hidden=true;
  for(const id of ['files','rebuild','method','sense','restore'])el(id).disabled=true;
  try{
@@ -237,7 +243,7 @@ async function convert(){
  }else found=await analyzeSamples(mono,+el('sense').value/100,report,el('method').value);
  const track=files.length>1?stemTrack(f.name):f.name;
  for(const n of found)pending.push({...n,track});
- }if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');notes=pending;sourceKey=key;envelope=energy;pulse=midiTempo?null:undefined;sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));render();
+ }if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');notes=pending;sourceKey=key;envelope=energy;pulse=midiTempo?null:undefined;sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));await renderConversion();
  }catch(error){
   if(files.some(f=>!/[.]midi?$/i.test(f.name))){
    el('switch-ai').hidden=el('method').value!=='dettato';

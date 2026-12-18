@@ -76,10 +76,10 @@
 <button id="back-arrangement" hidden>前の編曲に戻す</button>
 <button id="try-compact" hidden>全曲優先で編曲し直す</button>
 <button id="rebalance">全曲を残して圧縮</button>
-<button id="trim-score">上限で切り捨てる</button>
+<button id="trim-score">上限に合わせて分割</button>
 <button id="undo-score" hidden>元の全曲に戻す</button>
 </div>
-<p id="rebalance-hint">圧縮は同じ楽器・音量のパートへ音を移します。収まらない場合もあります。切り捨ては全パートを同じ位置で区切り、先頭だけを試聴・コピー・保存します。</p>
+<p id="rebalance-hint">圧縮は同じ楽器・音量のパートへ音を移します。収まらない場合もあります。分割は音を間引かず、全パートを同じ位置で区切ります。先頭と続きが選べます。</p>
 <label id="page-label" hidden>演奏する範囲<select id="score-page"></select></label>
 <p id="page-info"></p>
 </section>
@@ -93,5 +93,5 @@
 <p>全パートのMML保存では、表示中の各パートを順番にカンマで区切り、1つの .mml ファイルにまとめます。ゲーム内には各欄から個別にコピーしてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js"></script>
-<script defer id="app-script" src="./app.js?v=20261218-mix2"></script>
+<script defer id="app-script" src="./app.js?v=20261218-autosplit1"></script>
 </html>
