@@ -1,0 +1,80 @@
+// Quantize only after voice allocation, preserving pitch and each attack.
+export function tidyRhythm(voices, mode, beatTicks=48) {
+  if(mode!=='beats' && mode!=='tidy')return;
+  const bar=4*beatTicks, straight=beatTicks/4, triplet=beatTicks/6;
+  const tolerance=mode==='tidy'?6:4;
+  const points=new Map();
+  for(const {events} of voices)for(const {start,end} of events)for(const tick of [start,end]){
+    const measure=Math.floor(tick/bar), set=points.get(measure)??new Set();
+    set.add(tick);points.set(measure,set);
+  }
+  const steps=new Map(), rounded=new Map();
+  const near=(t,step)=>Math.round(t/step)*step;
+  function evidenceFor(set){
+    let regular=0,tuplet=0,tripletEvidence=0,straightEvidence=0;
+    for(const t of set){
+      const dr=Math.abs(t-near(t,straight)),dt=Math.abs(t-near(t,triplet));
+      regular+=dr;tuplet+=dt;
+      if(dt<=2&&dr>=dt+2)tripletEvidence++;
+      if(dr<=2&&dt>=dr+2)straightEvidence++;
+    }
+    return {regular,tuplet,tripletEvidence,straightEvidence};
+  }
+  for(const [measure,set] of points){
+    const barFit=evidenceFor(set), local=new Map();
+    const step=barFit.tripletEvidence>=2&&barFit.tuplet+2<barFit.regular?triplet:straight;
+    steps.set(measure,step);
+    for(const t of set){
+      const beat=Math.floor(t/beatTicks), pointsInBeat=local.get(beat)??[];
+      pointsInBeat.push(t);local.set(beat,pointsInBeat);
+    }
+    for(const pointsInBeat of local.values()){
+      const fit=evidenceFor(pointsInBeat);
+      const beatStep=fit.tripletEvidence>=2&&fit.tuplet+2<fit.regular?triplet
+        :fit.straightEvidence>=2&&fit.regular+2<fit.tuplet?straight:step;
+      for(const t of pointsInBeat){
+        // Preserve exact straight and triplet boundaries even in a mixed bar.
+        if(t%straight===0||t%triplet===0)continue;
+        const n=near(t,beatStep);
+        if(Math.abs(t-n)<=tolerance&&t!==n)rounded.set(t,n);
+      }
+    }
+  }
+  // Revert conflicting changes to shared boundaries across all voices.
+  const target=t=>rounded.get(t)??t;
+  const representable=t=>t>=3&&t!==5;
+  const constraints=[], byTick=new Map();
+  const add=(a,b,isGap)=>{
+    const edge={a,b,isGap};constraints.push(edge);
+    for(const tick of [a,b]){
+      if(!rounded.has(tick))continue;
+      const incident=byTick.get(tick)??[];
+      incident.push(edge);byTick.set(tick,incident);
+    }
+  };
+  const finish=voices.reduce((last,v)=>Math.max(last,v.events.at(-1)?.end??0),0);
+  for(const {events} of voices){
+    if(!events.length)continue;
+    add(events.at(-1).end,finish,true);
+    let previous=0;
+    for(const {start,end} of events){
+      add(previous,start,true);add(start,end,false);previous=end;
+    }
+  }
+  for(let i=0;i<constraints.length;i++){
+    const {a,b,isGap}=constraints[i],n=target(b)-target(a);
+    if((isGap&&n===0)||representable(n))continue;
+    for(const tick of [a,b]){
+      if(rounded.delete(tick))for(const edge of byTick.get(tick)??[])constraints.push(edge);
+    }
+  }
+  for(const {events} of voices)for(let i=0;i<events.length;i++){
+    const event=events[i];
+    event.start=target(event.start);event.end=target(event.end);
+    if(mode!=='tidy'||i+1===events.length)continue;
+    // Bridge a tiny gap after a held note but retain the next attack.
+    const next=target(events[i+1].start),gap=next-event.end;
+    const step=steps.get(Math.floor(event.start/bar))??straight;
+    if(gap>0 && gap<=beatTicks/8 && event.end-event.start>=step)event.end=next;
+  }
+}

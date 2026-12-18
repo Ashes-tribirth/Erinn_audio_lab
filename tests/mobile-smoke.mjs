@@ -171,6 +171,21 @@ try{
  await page.locator('#rebuild').click();
  assert(parseMML(await melody.inputValue()).every(n=>n.velocity===.8));
  console.log('PASS MIDI dynamics, mute, restore and flat mode');
+ // Two near-quarter attacks of the same pitch: the selected rhythm setting
+ // corrects timing but must not turn the repeated note into a tie.
+ const rhythmMidi=Buffer.from('4d546864000000060000000100604d54726b0000001400903c605e803c0004903c605e803c0000ff2f00','hex');
+ await page.setInputFiles('#files',{name:'near-beat.mid',mimeType:'audio/midi',buffer:rhythmMidi});
+ const faithful=await melody.inputValue();
+ assert.equal(await page.inputValue('#rhythm'),'faithful');
+ assert.equal(parseMML(faithful).length,2);
+ await page.selectOption('#rhythm','beats');
+ await page.locator('#rebuild').click();
+ const corrected=parseMML(await melody.inputValue());
+ assert.deepEqual(corrected.map(n=>[n.pitch,n.start,n.duration]),[[60,0,.5],[60,.5,.5]]);
+ await page.selectOption('#rhythm','faithful');
+ await page.locator('#rebuild').click();
+ assert.equal(await melody.inputValue(),faithful);
+ console.log('PASS rhythm control is reversible and retains repeated attacks');
  const track=Buffer.from('00903c6060803c00','hex');
  const data=Buffer.concat([...Array(2450).fill(track),Buffer.from('00ff2f00','hex')]);
  const header=Buffer.from('4d546864000000060000000100604d54726b00000000','hex');

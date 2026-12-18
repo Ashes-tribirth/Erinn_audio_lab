@@ -43,7 +43,7 @@ const {play, stop, changeVoice} = createPreview({
 });
 let files = [], notes = [], voices = [], urls = [];
 let envelope=null,pulse=null,appliedMode='normal',arrangementBpm=120;
-function updateModeHint(){el('compact-hint').hidden=el('density').value!=='compact'}
+function updateModeHint(){const compact=el('density').value==='compact';el('compact-hint').hidden=!compact;el('rhythm').disabled=compact}
 el('density').onchange=updateModeHint;
 updateModeHint();
 let sourceBpm = 120, playBpm = 120, sourceKey = '';
@@ -149,7 +149,7 @@ function render(){
  const count=Number(el('parts').value),dynamic=el('dynamics').value==='on',minMs=Number(el('min-note').value);
  const nextScore=mode==='compact'
    ?compactScore(notes,bpm,Math.round(tempo),count,envelope,dynamic,minMs)
-   :arrangeScore(notes,bpm,Math.round(tempo),count,mode,minMs,dynamic,el('method').value==='spectral');
+   :arrangeScore(notes,bpm,Math.round(tempo),count,mode,minMs,dynamic,el('method').value==='spectral',el('rhythm').value);
  if(!nextScore.some(v=>v.mml))throw Error('演奏できる音がありません。短い音を残すか、標準に戻してください。');
  appliedMode=mode;arrangementBpm=bpm;playBpm=tempo;appliedParts=count;
  clearPages();voices=nextScore;renderVoices();
@@ -278,7 +278,7 @@ el('rebalance').onclick=async()=>{
  }catch(e){if(revision===scoreRevision)status('パートを調整できませんでした。'+e.message)}
  finally{button.disabled=false}
 };
-el('parts').addEventListener('change',()=>scoreRevision++);el('tempo').addEventListener('input',()=>scoreRevision++);
+el('rhythm').addEventListener('change',()=>scoreRevision++);el('parts').addEventListener('change',()=>scoreRevision++);el('tempo').addEventListener('input',()=>scoreRevision++);
 el('rebuild').onclick=()=>convert().catch(e=>status(e.message));el('stop').onclick=()=>{stop();status('試聴を停止しました。')};
 el('play').onclick=()=>{const events=[];for(const v of voices)for(const n of parseMML(v.mml))events.push({...n,voiceKey:voiceKey(0,v.index)});play(events).catch(e=>status(e.message))};
 
