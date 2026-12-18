@@ -163,6 +163,27 @@ try{
  await page.locator('#rebuild').click();
  assert(parseMML(await melody.inputValue()).every(n=>n.velocity===.8));
  console.log('PASS MIDI dynamics, mute, restore and flat mode');
+ const track=Buffer.from('00903c6060803c00','hex');
+ const data=Buffer.concat([...Array(2450).fill(track),Buffer.from('00ff2f00','hex')]);
+ const header=Buffer.from('4d546864000000060000000100604d54726b00000000','hex');
+ header.writeUInt32BE(data.length,18);
+ await page.setInputFiles('#files',{name:'long.mid',mimeType:'audio/midi',buffer:Buffer.concat([header,data])});
+ await page.locator('#trim-score').waitFor({state:'visible'});
+ const full=await melody.inputValue();
+ assert(full.length>2400);
+ await page.locator('#trim-score').click();
+ await page.locator('#score-page').waitFor({state:'visible'});
+ const first=await melody.inputValue();
+ assert(first.length<=2400);
+ await page.selectOption('#score-page','1');
+ assert.equal(parseMML(first).length+parseMML(await melody.inputValue()).length,2450);
+ await page.click('#undo-score');
+ assert.equal(await melody.inputValue(),full);
+ await page.click('#rebalance');
+ await page.locator('#undo-score').waitFor({state:'visible'});
+ await page.click('#undo-score');
+ assert.equal(await melody.inputValue(),full);
+ console.log('PASS overflow options and reversible cut');
  // A fresh tab simulates the marker left behind by a terminated analysis.
  const recovery=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  recovery.on('pageerror',e=>errors.push(e.message));

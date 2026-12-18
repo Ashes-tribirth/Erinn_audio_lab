@@ -522,3 +522,78 @@ export function parseMML(mml) {
   }
   return notes;
 }
+
+// Use a single tick interval for all voices. Never slice an MML command.
+// Each page re-establishes tempo, volume, octave and note lengths.
+export function splitScore(score,bpm,limit=2400){
+ const ticks=t=>Math.round(t*bpm*Q/60);
+ const points=new Set([0]);
+ const tracks=score.map(v=>parseMML(v.reference??v.mml).map(n=>{
+  const start=ticks(n.start),end=ticks(n.start+n.duration);
+  points.add(start);points.add(end);
+  return {start,end,pitch:n.pitch,level:Math.round(n.velocity*15)};
+ }));
+ const boundaries=[...points].sort((a,b)=>a-b);
+ const last=boundaries.length-1;
+ const valid=d=>d===0 || d===3 || d===4 || d>=6;
+ const pages=[];
+ let pos=0;
+ while(pos<last){
+  const start=boundaries[pos];
+  const offsets=tracks.map(events=>firstOverlap(events,start));
+  function render(i){
+   const end=boundaries[i],voices=[];
+   for(const [index,track] of tracks.entries()){
+    const events=[];
+    for(let j=offsets[index];j<track.length && track[j].start<end;j++)events.push(track[j]);
+    let reference='';
+    if(events.length){
+     const raw=encode({events,volume:12},start,end,bpm,3);
+     reference=writeLevels(raw,events.map(n=>n.level));
+     if(scaleVolume(reference,15).length>limit)return null;
+    }
+    voices.push({index,reference,mml:reference,outOfRange:events.some(n=>n.pitch<28||n.pitch>101)});
+   }
+   return {voices,start,end};
+  }
+  // At most one attack per character. Restrict trial encodings on long songs.
+  let hi=last;
+  for(const [j,t] of tracks.entries()){
+   const cap=t[offsets[j]+limit];
+   if(cap){let k=pos+1;while(k<hi&&boundaries[k]<cap.start)k++;hi=k}
+  }
+  const candidates=[];
+  for(let i=pos+1;i<=hi;i++){
+   const t=boundaries[i];
+   let cuts=0,ok=true;
+   for(const track of tracks){
+    const k=firstOverlap(track,t),a=track[k-1],b=track[k];
+    if(b && b.start<t){
+     cuts++;
+     if(!valid(t-Math.max(start,b.start))||!valid(b.end-t))ok=false;
+    }else if((a&&a.end>start&&!valid(t-a.end))||(b&&!valid(b.start-t)))ok=false;
+   }
+   if(ok)candidates.push({i,cuts,t});
+  }
+  let lo=0,right=candidates.length-1,fit=-1,page;
+  while(lo<=right){
+   const mid=(lo+right)>>1,trial=render(candidates[mid].i);
+   if(trial){fit=mid;page=trial;lo=mid+1}else right=mid-1;
+  }
+  if(fit<0)throw Error('音符の長さを保てる分割位置が見つかりません。');
+  let choice=candidates[fit];
+  if(choice.i!==last){
+   // Within the final 10%, prefer no interrupted notes, then four-beat boundaries.
+   const near=candidates.slice(0,fit+1).filter(c=>c.t>=choice.t-(choice.t-start)*.1);
+   near.sort((a,b)=>a.cuts-b.cuts || Number(b.t%(4*Q)===0)-Number(a.t%(4*Q)===0)||b.t-a.t);
+   for(const c of near){
+    if(c===choice)break;
+    const trial=render(c.i);
+    if(trial){page=trial;choice=c;break}
+   }
+  }
+  pages.push({...page,cuts:choice.cuts});
+  pos=choice.i;
+ }
+ return pages;
+}
