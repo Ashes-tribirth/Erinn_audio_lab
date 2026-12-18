@@ -19,3 +19,13 @@ assert.deepEqual(filtered(120),filtered(0));
 const trimmed=filtered(150);
 assert.deepEqual(trimmed[0],filtered(0)[0]);
 assert.deepEqual(trimmed.slice(1).flat(),filtered(0).slice(1).flat().filter(n=>n.start>0));
+// Three occupied spectral voices: a brief weak overtone should not cut
+// a sustained chord 50 ms after its attack.
+const held=[72,48,64].map(pitch=>({pitch,start:0,duration:1,strength:.2}));
+const mix=held.concat({pitch:91,start:.05,duration:.09,strength:.01});
+const renderMix=(parts,mode,spectral)=>arrangeScore(mix,120,120,parts,mode,0,true,spectral);
+const protectedNotes=renderMix(3,'clear',true).flatMap(v=>parseMML(v.mml));
+assert.equal(protectedNotes.length,3);
+assert(protectedNotes.every(n=>n.duration===1));
+assert.deepEqual(renderMix(6,'clear',true),renderMix(6,'clear',false));
+assert.deepEqual(renderMix(3,'normal',true),renderMix(3,'normal',false));

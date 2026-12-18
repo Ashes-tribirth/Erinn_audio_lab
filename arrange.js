@@ -142,7 +142,7 @@ function melodyIndex(pending,previous,groups) {
   return best;
 }
 
-function distribute(notes,bpm,players,grid,boundaries=null) {
+function distribute(notes,bpm,players,grid,boundaries=null,smooth=false) {
   const voices=players.flatMap((p,player)=>Array.from({length:p.polyphony},(_,index)=>({
     player,index,low:p.low??28,high:p.high??101,volume:p.volume??12,events:[]
   })));
@@ -209,6 +209,12 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
         const pitch=n.pitch;
         if(pitches.has(pitch)) continue;
         const past=v.events.at(-1), busy=past && past.end>start;
+        // In a dense spectral mix, avoid slicing a held note for a weak peak.
+        const musical=smooth && n.strength!=null && !isLead(n.track) && !isBass(n.track);
+        if(musical && busy && past.pitch!==pitch){
+          const minimum=bpm*Q*.08/60;
+          if(start-past.start<minimum || (past.end-start>=minimum && n.strength<=past.strength))continue;
+        }
         // Do not replace a labelled lead with an accompaniment attack.
         if(busy && isLead(past.track) && !isLead(n.track)) continue;
         if(separateBass && busy && isBass(past.track) && !isBass(n.track) && !isLead(n.track))continue;
@@ -217,8 +223,9 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
         const role=voices.indexOf(v);
         const reserve=role===0 && !isLead(n.track) && n.end>entrances[cursor];
         const target=separateBass && isBass(n.track)?1:rank;
-        const score=(role===target?8:0)+(role===target && (target===0 || isBass(n.track))?48:0)-(reserve?110:0)
-          -(busy?1000:0)-(past?Math.abs(past.pitch-pitch)*.3:0)
+        const continuity=musical && past && start-past.end<Q;
+        const score=(role===target?(continuity?1:8):0)+(role===target && !continuity && (target===0 || isBass(n.track))?48:0)-(reserve?110:0)
+          -(busy?1000:0)-(past?Math.abs(past.pitch-pitch)*(continuity?1:.3):0)
           +(n.track!==undefined && previous.get(v)===n.track?3:0);
         if(score>highScore) { highScore=score; chosen={v,pitch}; }
       }
@@ -412,13 +419,13 @@ function thinAccompaniment(voices){
 }
 
 // Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
-export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false) {
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false) {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
   const grid=chooseGrid(notes,sourceBpm);
   const boundaries=mixedBoundaries(notes,sourceBpm);
-  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries);
+  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries,spectral && density==='clear' && partCount===3);
   if(density==='clear')thinAccompaniment(voices);
   // Apply after allocation to keep the melody and all retained onsets intact.
   if(minMs>0)for(const v of voices.slice(1)){

@@ -85,7 +85,7 @@ function render(){
  playBpm=Number(el('tempo').value)||sourceBpm;
  if(playBpm<32||playBpm>255)throw Error('テンポは32〜255の範囲で設定してください。');
  appliedParts=Number(el('parts').value);
- voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),appliedParts,el('density').value,Number(el('min-note').value),el('dynamics').value==='on');
+ voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),appliedParts,el('density').value,Number(el('min-note').value),el('dynamics').value==='on',el('method').value==='spectral');
  renderVoices();
 }
 function updateRebalanceVisibility(){
