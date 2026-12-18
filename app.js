@@ -44,8 +44,16 @@ const {play, stop, changeVoice} = createPreview({
 });
 let files = [], notes = [], voices = [], urls = [];
 let envelope=null,pulse=null,appliedMode='normal',arrangementBpm=120;
-function updateModeHint(){const compact=el('density').value==='compact';el('compact-hint').hidden=!compact;el('rhythm').disabled=compact}
+function canPreferLead(){
+ return files.length===1&&!/\.midi?$/i.test(files[0].name)&&el('method').value==='ai'&&el('density').value==='normal';
+}
+function updateModeHint(){
+ const compact=el('density').value==='compact';
+ el('compact-hint').hidden=!compact;el('rhythm').disabled=compact;
+ el('keep-lead').disabled=!canPreferLead();
+}
 el('density').onchange=updateModeHint;
+el('method').onchange=updateModeHint;
 updateModeHint();
 let sourceBpm = 120, playBpm = 120, sourceKey = '';
 function voiceKey(player,index){return player+':'+index}
@@ -154,7 +162,7 @@ function render(){
  const count=Number(el('parts').value),dynamic=el('dynamics').value==='on',minMs=Number(el('min-note').value);
  let nextScore=mode==='compact'
    ?compactScore(notes,bpm,Math.round(tempo),count,envelope,dynamic,minMs)
-   :arrangeScore(notes,bpm,Math.round(tryTempoCorrection?bpm:tempo),count,mode,minMs,dynamic,el('method').value==='spectral',el('rhythm').value,audioOnly);
+   :arrangeScore(notes,bpm,Math.round(tryTempoCorrection?bpm:tempo),count,mode,minMs,dynamic,el('method').value==='spectral',el('rhythm').value,audioOnly,canPreferLead()&&el('keep-lead').checked);
  if(!nextScore.some(v=>v.mml))throw Error('演奏できる音がありません。短い音を残すか、標準に戻してください。');
  const corrected=tryTempoCorrection?losslessTempoCorrection(nextScore,bpm,pulse,count):null;
  if(corrected)nextScore=corrected.voices;
@@ -301,7 +309,7 @@ function renderVoices(){
  status(tooLong||rangeProblem?'文字数または音域に問題があるパートがあります。':'楽譜ができました。');
 }
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
-const conversionControls=['files','rebuild','method','sense','restore','parts','tempo','rhythm','density','dynamics','min-note','all-instruments','play'];
+const conversionControls=['files','rebuild','method','sense','restore','parts','tempo','rhythm','density','dynamics','keep-lead','min-note','all-instruments','play'];
 function setConverting(active){
  for(const id of conversionControls)el(id).disabled=active;
  if(!active)updateModeHint();
@@ -366,6 +374,7 @@ async function choose(list){
  el('original').replaceChildren();el('result').hidden=true;
  el('switch-spectral').hidden=el('switch-ai').hidden=true;
  for(const file of files)original(file);
+ updateModeHint();
  const button=el('rebuild');button.textContent='変換する';button.disabled=false;
  status('音源を選択しました。設定を確認して「変換する」を押してください。');
 }
@@ -393,7 +402,7 @@ el('rebalance').onclick=async()=>{
  }catch(e){if(revision===scoreRevision)status('パートを調整できませんでした。'+e.message)}
  finally{button.disabled=false}
 };
-el('rhythm').addEventListener('change',()=>scoreRevision++);el('parts').addEventListener('change',()=>scoreRevision++);el('tempo').addEventListener('input',()=>scoreRevision++);
+el('keep-lead').addEventListener('change',()=>scoreRevision++);el('rhythm').addEventListener('change',()=>scoreRevision++);el('parts').addEventListener('change',()=>scoreRevision++);el('tempo').addEventListener('input',()=>scoreRevision++);
 el('rebuild').onclick=()=>convert().catch(e=>status(e.message));el('stop').onclick=()=>{stop();status('試聴を停止しました。')};
 el('play').onclick=()=>{const events=[];for(const v of voices)for(const n of parseMML(v.mml))events.push({...n,voiceKey:voiceKey(0,v.index)});play(events).catch(e=>status(e.message))};
 
@@ -432,6 +441,7 @@ restore.onclick=()=>{
  urls=[];files=[];envelope=null;pulse=null;notes=[];sourceKey='';
  el('rebuild').disabled=true;el('rebuild').textContent='変換する';
  el('original').replaceChildren();el('switch-spectral').hidden=el('switch-ai').hidden=true;
+ updateModeHint();
  clearPages();clearNoteEdits();voices=draft.voices;appliedParts=draft.parts;playBpm=draft.bpm;
  el('parts').value=String(appliedParts);el('tempo').value='';
  voices.forEach(({index})=>{

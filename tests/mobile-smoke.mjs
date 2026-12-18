@@ -190,6 +190,7 @@ try{
  // Two MIDI notes with different attack velocities, same duration.
  const midi=Buffer.from('4d546864000000060000000100604d54726b0000001400903c1860803c0000903e7860803e0000ff2f00','hex');
  await stageAndConvert('levels.mid','audio/midi',midi);
+ assert(await page.locator('#keep-lead').isDisabled());
  await page.locator('#result').waitFor({state:'visible'});
  const melody=page.locator('#voices textarea').first();
  const levels=await melody.inputValue();
@@ -279,6 +280,10 @@ try{
  await page.locator('#tempo').fill('');
  await page.locator('#rebuild').click();
  assert.deepEqual(await readAudioParts(),audioParts);
+ await page.locator('#keep-lead').check();
+ await page.locator('#rebuild').click();
+ assert.deepEqual(await readAudioParts(),audioParts);
+ await page.locator('#keep-lead').uncheck();
  console.log('PASS monophonic audio melody, lossless octave correction and manual tempo');
 
  // Two files picked during startup: the latest is staged, and there is

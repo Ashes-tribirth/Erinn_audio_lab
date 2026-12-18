@@ -54,6 +54,8 @@
 <option value="spectral">周波数解析（AI不要）</option></select></label>
 <label>採譜感度（標準・周波数解析）<input id="sense" type="range" min="0" max="100" value="30"></label>
 </div>
+<label class="check-setting"><input id="keep-lead" type="checkbox" disabled>旋律パートのつながりを優先する</label>
+<p>標準編曲・標準AIで音声を1つ選んだときに使えます。伴奏の配分も変わるため、結果を試聴して使い分けてください。</p>
 <p>変換後も設定を変更できます。試聴楽器は選ぶとすぐに反映され、その他は「設定を反映」を押すと変わります。すっきりは3パート以上で有効です。</p>
 <p>演奏テンポは推定テンポを基準に速さを変えます。音声の拍補正では、単旋律で続くごく短い音の重なりも整えます。音のつながりを残したい場合は「原音のタイミングを残す」を選んでください。</p>
 <p id="compact-hint" hidden>全曲優先は音の位置と長さを拍に合わせ、弱い音や重なる音を減らします。曲によっては上限を超えます。元のタイミングを重視する場合は「標準」を選んでください。</p>
@@ -118,5 +120,5 @@
 <p>全パートのMML保存では、表示中の各パートを順番にカンマで区切り、1つの .mml ファイルにまとめます。ゲーム内には各欄から個別にコピーしてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261218-notes1"></script>
+<script defer id="app-script" src="./app.js?v=20261218-melody1"></script>
 </html>

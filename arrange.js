@@ -143,7 +143,7 @@ function melodyIndex(pending,previous,groups) {
   return best;
 }
 
-function distribute(notes,bpm,players,grid,boundaries=null,smooth=false) {
+function distribute(notes,bpm,players,grid,boundaries=null,smooth=false,keepLead=false) {
   const voices=players.flatMap((p,player)=>Array.from({length:p.polyphony},(_,index)=>({
     player,index,low:p.low??28,high:p.high??101,volume:p.volume??12,events:[]
   })));
@@ -156,6 +156,7 @@ function distribute(notes,bpm,players,grid,boundaries=null,smooth=false) {
     if(!groups.has(start)) groups.set(start,new Map());
     const pitch=Math.round(n.pitch), group=groups.get(start);
     const note={start,end,pitch,velocity:n.velocity??.7,strength:n.strength,track:n.track};
+    if(keepLead)Object.assign(note,{sourceStart:n.start,sourceEnd:n.start+n.duration});
     const existing=group.get(pitch);
     if(!existing || (isLead(existing.track)!==isLead(note.track)
       ? isLead(note.track) : existing.velocity<note.velocity)) group.set(pitch,note);
@@ -219,14 +220,27 @@ function distribute(notes,bpm,players,grid,boundaries=null,smooth=false) {
         // Do not replace a labelled lead with an accompaniment attack.
         if(busy && isLead(past.track) && !isLead(n.track)) continue;
         if(separateBass && busy && isBass(past.track) && !isBass(n.track) && !isLead(n.track))continue;
-        // Sustain the high and low registers against inner moving accompaniment.
-        if(busy && !(isLead(n.track) && !isLead(past.track)) && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
         const role=voices.indexOf(v);
+        const comparable=keepLead && role===0 && busy && n.track===past.track &&
+          !isLead(n.track) && !isBass(n.track) && past.velocity>=.82 &&
+          Number.isFinite(past.strength) && Number.isFinite(n.strength) && past.strength>0;
+        const deltaSeconds=comparable?n.sourceStart-past.sourceStart:Infinity;
+        const release=comparable?past.sourceEnd-n.sourceStart:Infinity;
+        // Near-coincident, much lower and weaker attacks belong to accompaniment.
+        if(comparable && deltaSeconds>=0 && deltaSeconds<=.026 &&
+           past.pitch-n.pitch>=7 && n.strength<=past.strength*.7)continue;
+        // Reconnect a close, strong note that barely overlaps the existing lead.
+        const shortened=start-past?.start;
+        const handoff=comparable&&rank===0&&deltaSeconds>=.18&&release>0&&release<=.026&&
+          n.sourceEnd-n.sourceStart>=.18&&Math.abs(n.pitch-past.pitch)<=5&&
+          n.velocity>=.82&&n.strength>=past.strength*.65&&shortened>=3&&shortened!==5;
+        // Sustain the high and low registers against inner moving accompaniment.
+        if(busy && !handoff && !(isLead(n.track) && !isLead(past.track)) && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
         const reserve=role===0 && !isLead(n.track) && n.end>entrances[cursor];
         const target=separateBass && isBass(n.track)?1:rank;
         const continuity=musical && past && start-past.end<Q;
         const score=(role===target?(continuity?1:8):0)+(role===target && !continuity && (target===0 || isBass(n.track))?48:0)-(reserve?110:0)
-          -(busy?1000:0)-(past?Math.abs(past.pitch-pitch)*(continuity?1:.3):0)
+          -(busy&&!handoff?1000:0)-(past?Math.abs(past.pitch-pitch)*(continuity?1:.3):0)
           +(n.track!==undefined && previous.get(v)===n.track?3:0);
         if(score>highScore) { highScore=score; chosen={v,pitch}; }
       }
@@ -420,14 +434,17 @@ function thinAccompaniment(voices){
 }
 
 // Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
-export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false) {
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false,keepLead=false) {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
   if(audioOnly)notes=trimReleaseBleed(notes,rhythm);
   const grid=chooseGrid(notes,sourceBpm);
   const boundaries=mixedBoundaries(notes,sourceBpm);
-  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries,spectral && density==='clear' && partCount===3);
+  let low=Infinity,high=-Infinity;
+  if(audioOnly&&keepLead)for(const n of notes){low=Math.min(low,n.pitch);high=Math.max(high,n.pitch)}
+  const supportedLead=audioOnly&&keepLead&&partCount>1&&high-low>=19;
+  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries,spectral && density==='clear' && partCount===3,supportedLead);
   tidyRhythm(voices,rhythm,Q);
   if(density==='clear')thinAccompaniment(voices);
   // Apply after allocation to keep the melody and all retained onsets intact.
