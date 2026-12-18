@@ -47,3 +47,21 @@ const solo=toScore(nearSolo,'standard',true).map(p=>parseMML(p.mml));
 assert.deepEqual(solo[0].map(n=>n.pitch),nearSolo.map(n=>n.pitch));
 assert.equal(solo.slice(1).flat().length,0);
 assert.equal(toScore(chord,'standard',true).map(p=>p.mml).join(),toScore(chord,'standard',false).map(p=>p.mml).join());
+
+// A crowded sequence that cannot fit within one grid step must not
+// de-quantize a separate phrase in the same score (or a separate lane).
+const crowded=Array.from({length:7},(_,i)=>({pitch:72,start:i*3,end:i*3+3}));
+const loose=[{pitch:60,start:49,end:91},{pitch:62,start:99,end:141},{pitch:64,start:147,end:188}];
+const islands=[{events:[...crowded,...loose].map(n=>({...n}))},{events:loose.map(n=>({...n,pitch:n.pitch+12}))}];
+const {tidyRhythm}=await import('../quantize.js');
+tidyRhythm(islands,'standard',48);
+const onsets=v=>v.events.map(n=>n.start);
+assert.equal(islands[0].events.length,10);
+assert.deepEqual(onsets(islands[0]).slice(0,7),crowded.map(n=>n.start));
+assert.deepEqual(onsets(islands[0]).slice(7),[48,96,144]);
+assert.deepEqual(onsets(islands[1]),[48,96,144]);
+assert.deepEqual(islands[1].events.map(n=>n.end),[96,144,192]);
+const onlyOne=overlap.map((n,i)=>({...n,duration:i===4?.262:.247}));
+assert.deepEqual(toScore(onlyOne,'standard',true).slice(1).map(p=>p.mml),['','','','','']);
+assert.notEqual(toScore(onlyOne,'faithful',true)[1].mml,'');
+console.log('PASS dense islands stay local and an otherwise solo line keeps a single voice');

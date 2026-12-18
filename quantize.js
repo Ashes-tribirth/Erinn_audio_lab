@@ -15,29 +15,68 @@ function strictStraight(voices,step){
   }
  }
  const starts=[...incoming.keys()].sort((a,b)=>a-b);
- const latest=new Map(), chosen=new Map();
+ const earliest=t=>Math.max(0,Math.ceil((t-step)/step)*step);
+ const farthest=t=>Math.floor((t+step)/step)*step;
  const nearest=t=>Math.round(t/step)*step;
- for(let i=starts.length-1;i>=0;i--){
-  const t=starts[i];
-  let max=Math.floor((t+step)/step)*step;
-  for(const n of outgoing.get(t))max=Math.min(max,latest.get(n)-step);
-  latest.set(t,max);
+ // An edge between distant attacks is satisfied under all one-step
+ // candidates. Discard such edges so a dense island cannot de-grid the
+ // rest of the score or another independent voice.
+ for(const t of starts)for(const n of outgoing.get(t)){
+  if(farthest(t)+step<=earliest(n)){outgoing.get(t).delete(n);incoming.get(n).delete(t);}
  }
+ const seen=new Set(),chosen=new Map();
  for(const t of starts){
-  let min=Math.max(0,Math.ceil((t-step)/step)*step);
-  for(const n of incoming.get(t))min=Math.max(min,chosen.get(n)+step);
-  if(min>latest.get(t))return false;
-  chosen.set(t,Math.min(latest.get(t),Math.max(min,nearest(t))));
- }
- for(const {events} of voices){
-  for(let i=0;i<events.length;i++){
-   const n=events[i], next=events[i+1], sourceStart=n.start, sourceEnd=n.end;
-   const cap=next?chosen.get(next.start):Infinity;
-   n.start=chosen.get(sourceStart);
-   let end=chosen.get(sourceEnd)??nearest(sourceEnd);
-   if(next && next.start-sourceEnd<step)end=cap;
-   n.end=Math.min(cap,Math.max(n.start+step,end));
+  if(seen.has(t))continue;
+  const component=[t];seen.add(t);
+  for(let i=0;i<component.length;i++){
+   const k=component[i];
+   for(const n of [...incoming.get(k),...outgoing.get(k)])if(!seen.has(n)){
+    seen.add(n);component.push(n);
+   }
   }
+  component.sort((a,b)=>a-b);
+  const latest=new Map();
+  for(let i=component.length-1;i>=0;i--){
+   const k=component[i];
+   let max=farthest(k);
+   for(const n of outgoing.get(k))max=Math.min(max,latest.get(n)-step);
+   latest.set(k,max);
+  }
+  let feasible=true;
+  for(const k of component){
+   let min=earliest(k);
+   for(const n of incoming.get(k))min=Math.max(min,chosen.get(n)+step);
+   if(min>latest.get(k)){feasible=false;break;}
+   chosen.set(k,Math.min(latest.get(k),Math.max(min,nearest(k))));
+  }
+  if(!feasible)for(const k of component)chosen.set(k,k);
+ }
+ const representable=t=>t>=3&&t!==5;
+ const validGap=t=>t===0||representable(t);
+ // Choose finishes without deleting attacks that cannot wholly fit the
+ // grid. Keep mixed-boundary gaps and note spans encodable.
+ const rewrite=[];
+ let total=0;
+ for(const {events} of voices){
+  const lane=[];
+  for(let i=0;i<events.length;i++){
+   const n=events[i], next=events[i+1], start=chosen.get(n.start);
+   if(!i&&!validGap(start))return false;
+   const cap=next?chosen.get(next.start):Infinity;
+   const anchor=chosen.get(n.end)??nearest(n.end);
+   const target=next&&next.start-n.end<step?cap:Math.min(cap,Math.max(start+step,anchor));
+   const options=[target,anchor,n.end,cap,start+step,start+3,start+4,start+6];
+   const finish=options.find(end=>Number.isFinite(end)&&end<=cap&&representable(end-start)&&
+    (!next||validGap(cap-end)));
+   if(finish===undefined)return false;
+   lane.push({n,start,finish});total=Math.max(total,finish);
+  }
+  rewrite.push(lane);
+ }
+ for(const lane of rewrite){
+  const last=lane.at(-1);
+  if(last&&!validGap(total-last.finish))last.finish=total;
+  for(const {n,start,finish} of lane){n.start=start;n.end=finish;}
  }
  return true;
 }
@@ -145,7 +184,7 @@ export function trimReleaseBleed(notes,mode){
     if(overlap>Math.min(.045,.20*duration,.20*next.duration))return notes;
     trims.push([index,duration]);
   }
-  if(mode==='standard'?trims.length<2:trims.length<3||trims.length<(notes.length-1)*.6)return notes;
+  if(mode==='standard'?trims.length<1:trims.length<3||trims.length<(notes.length-1)*.6)return notes;
   const result=notes.slice();
   for(const [index,duration] of trims)result[index]={...notes[index],duration};
   return result;
