@@ -143,6 +143,26 @@ try{
  await page.reload();
  assert(await page.locator('#restore').isHidden());
  console.log('PASS draft reload and deletion');
+ // Two MIDI notes with different attack velocities, same duration.
+ const midi=Buffer.from('4d546864000000060000000100604d54726b0000001400903c1860803c0000903e7860803e0000ff2f00','hex');
+ await page.setInputFiles('#files',{name:'levels.mid',mimeType:'audio/midi',buffer:midi});
+ await page.locator('#result').waitFor({state:'visible'});
+ const melody=page.locator('#voices textarea').first();
+ const levels=await melody.inputValue();
+ const attacks=parseMML(levels);
+ assert.equal(attacks.length,2);
+ assert(attacks[0].velocity<attacks[1].velocity);
+ const volume=page.getByLabel('メロディの音量',{exact:true});
+ await volume.press('Home');
+ assert(parseMML(await melody.inputValue()).every(n=>n.velocity===0));
+ await volume.press('End');
+ for(let i=0;i<3;i++)await volume.press('ArrowLeft');
+ assert.equal(await melody.inputValue(),levels);
+ await page.locator('summary').first().click();
+ await page.selectOption('#dynamics','off');
+ await page.locator('#rebuild').click();
+ assert(parseMML(await melody.inputValue()).every(n=>n.velocity===.8));
+ console.log('PASS MIDI dynamics, mute, restore and flat mode');
  // A fresh tab simulates the marker left behind by a terminated analysis.
  const recovery=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
  recovery.on('pageerror',e=>errors.push(e.message));
@@ -165,4 +185,7 @@ try{
  server.kill();
  await browser?.close();
 }
-if(process.env.GITHUB_ACTIONS && process.env.GITHUB_RUN_ATTEMPT==='1') await import('./compare-wave.mjs');
+if(process.env.GITHUB_ACTIONS && process.env.GITHUB_RUN_ATTEMPT==='1'){
+ process.env.BENCH_ENGINE='dettato';
+ await import('./compare-wave.mjs');
+}

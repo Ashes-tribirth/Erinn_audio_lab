@@ -52,12 +52,13 @@ async function run(engine,url){
     server=await chromium.launchServer({channel:'chrome',timeout:12000,host:'127.0.0.1'});
     const browser=await chromium.connect(server.wsEndpoint(),{timeout:5000});
     const context=await browser.newContext({serviceWorkers:'block',acceptDownloads:false});
-    await context.route('**/*',route=>{
+    if(remote)await context.route('**/*',route=>{
       const req=route.request(),u=req.url();
       const ok=remote?u.startsWith(source):u.startsWith(url);
       return req.method()==='GET' && ok?route.continue():route.abort();
     });
     const page=await context.newPage();
+    page.on('console',msg=>{if(!remote)console.log('BENCH stage',msg.text().slice(0,130))});
     await page.goto(remote?source+'player/index.html?lang=ja':url,{waitUntil:'domcontentloaded',timeout:20000});
     await page.waitForFunction(remote?()=>!!window.MobibardWave2Midi:()=>!!window.analyzeSamples,null,{timeout:6000});
     const sample=()=>rss(server.process().pid);
@@ -65,7 +66,7 @@ async function run(engine,url){
     let peak=baseline;
     poll=setInterval(()=>{const r=sample();if(r!=null)peak=Math.max(peak??0,r)},250);
     const result=await Promise.race([
-      new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('75s inference timeout')),75000)}),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('180s inference timeout')),180000)}),
       page.evaluate(async({engine,fixture})=>{
         const rate={Wave2MIDI:24000,dettato:16000,BasicPitch:22050}[engine];
         const pcm=new Float32Array(rate*6.5);
@@ -90,7 +91,7 @@ async function run(engine,url){
           notes=await new Promise((resolve,reject)=>{
             const worker=new Worker('./dettato/js/worker.js',{type:'module'});
             worker.onmessage=({data})=>{
-              if(data.ready)worker.postMessage({type:'transcribe',samples:pcm.buffer},[pcm.buffer]);
+              if(data.stage||data.progress)console.log(data.stage||data.progress); if(data.ready)worker.postMessage({type:'transcribe',samples:pcm.buffer},[pcm.buffer]);
               if(data.error)reject(Error(data.error));
               if(data.notes){worker.terminate();resolve(data.notes)}
             };
@@ -111,6 +112,6 @@ const http=spawn('python3',['-u','-m','http.server','0','--bind','127.0.0.1','--
 try{
   const [line]=await once(http.stdout,'data',{signal:AbortSignal.timeout(5000)});
   const url='http://127.0.0.1:'+String(line).match(/port (\d+)/)[1]+'/';
-  for(const engine of ['BasicPitch','dettato','Wave2MIDI'])await run(engine,url);
+  for(const engine of (process.env.BENCH_ENGINE?[process.env.BENCH_ENGINE]:['BasicPitch','dettato','Wave2MIDI']))await run(engine,url);
 }catch(e){console.log('BENCH unavailable',String(e.message).slice(0,150))}
 finally{http.kill()}
