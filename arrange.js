@@ -600,3 +600,30 @@ export function splitScore(score,bpm,limit=2400){
  }
  return pages;
 }
+
+// Apply note-level edits to a generated, single-tempo voice. Untouched
+// attacks retain their exact pitch, time, length and level. A sentinel
+// retains leading/trailing silence; it is never part of the returned score.
+export function editVoice(reference,bpm,edits){
+ if(!edits.size)return {mml:reference,outOfRange:parseMML(reference).some(n=>n.pitch<28||n.pitch>101)};
+ if(!Number.isInteger(bpm)||bpm<32||bpm>255||!reference.startsWith('T'+bpm+'V')||
+    (reference.match(/T\d+/g)||[]).length!==1)throw Error('この楽譜のテンポは音符編集に対応していません。');
+ const withEnd=parseMML(reference+'O4C1'),tail=withEnd.pop().start;
+ for(const index of edits.keys())if(!Number.isInteger(index)||index<0||index>=withEnd.length)throw Error('音符が見つかりません。');
+ const expected=withEnd.flatMap((n,i)=>{
+  const pitch=edits.has(i)?edits.get(i):n.pitch;
+  if(pitch===null)return [];
+  if(!Number.isInteger(pitch)||pitch<12||pitch>127)throw Error('音程をこれ以上変更できません。');
+  return [{...n,pitch}];
+ });
+ if(!expected.length)return {mml:'',outOfRange:false};
+ const ticks=t=>Math.round(t*bpm*Q/60);
+ const events=expected.map(n=>({pitch:n.pitch,start:ticks(n.start),end:ticks(n.start+n.duration)}));
+ const mml=writeLevels(encode({events,volume:12},0,ticks(tail),bpm,3),expected.map(n=>Math.round(n.velocity*15)));
+ const actual=parseMML(mml+'O4C1'), actualTail=actual.pop().start;
+ const close=(a,b)=>Math.abs(a-b)<1e-8;
+ if(!close(actualTail,tail)||actual.length!==expected.length||actual.some((n,i)=>{
+  const old=expected[i];return n.pitch!==old.pitch||n.velocity!==old.velocity||!close(n.start,old.start)||!close(n.duration,old.duration);
+ }))throw Error('元のタイミングと音量を保てないため、編集を適用しませんでした。');
+ return {mml,outOfRange:expected.some(n=>n.pitch<28||n.pitch>101)};
+}

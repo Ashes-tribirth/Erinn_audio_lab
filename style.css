@@ -66,3 +66,10 @@ summary { cursor: pointer; font-weight: bold; min-height: 44px; padding-block: 9
 .draft input[type=checkbox] {width:20px;height:20px;flex:none}
 .draft small {flex-basis:100%;line-height:1.6}
 #saved {font-size:14px}
+
+#note-editor { border: 1px solid var(--line); border-radius: 10px; margin-block: 12px; padding: 0 12px 12px }
+.edit-nav,.edit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block: 8px }
+.edit-nav span,.edit-row span { font-variant-numeric: tabular-nums }
+.edit-row { border-top: 1px solid var(--line); padding-block: 8px }
+.edit-row span { flex: 1 1 100% }
+.edit-row button { color: #164e42; background: var(--mint) }

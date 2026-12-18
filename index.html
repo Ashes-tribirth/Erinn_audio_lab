@@ -95,6 +95,19 @@
 <label id="page-label" hidden>演奏する範囲<select id="score-page"></select></label>
 <p id="page-info"></p>
 </section>
+<p id="edit-unavailable" hidden>音符を編集するには、楽譜を元の全曲・編曲に戻してください。</p>
+<details id="note-editor">
+<summary>音符の編集</summary>
+<p>半音ずつ上下したり、不要な音を消したりできます。編集は試聴・コピー・保存に反映されます。個別の変更を戻せるのはこの画面を開いている間です。</p>
+<label>編集するパート<select id="edit-part"></select></label>
+<div class="edit-nav">
+<button type="button" id="edit-prev">前の音符</button>
+<button type="button" id="edit-next">次の音符</button>
+<span id="edit-info" role="status"></span>
+</div>
+<div id="edit-rows"></div>
+<p><button type="button" id="edit-reset" disabled>音符の編集をすべて元に戻す</button></p>
+</details>
 <textarea hidden readonly aria-label="全パートのMML" id="copy-field"></textarea>
 <div class="transport">
 <button disabled id="pause">一時停止</button>
@@ -105,5 +118,5 @@
 <p>全パートのMML保存では、表示中の各パートを順番にカンマで区切り、1つの .mml ファイルにまとめます。ゲーム内には各欄から個別にコピーしてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261218-steps1"></script>
+<script defer id="app-script" src="./app.js?v=20261218-notes1"></script>
 </html>

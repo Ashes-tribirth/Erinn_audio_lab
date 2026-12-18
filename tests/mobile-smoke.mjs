@@ -345,6 +345,56 @@ try{
   assert.doesNotMatch(await recovery.locator('#status').innerText(),/中断/);
   console.log('PASS interrupted dettato reload and one-time recovery message');
  }finally{await recovery.close()}
+ const editPage=await context.newPage();
+ editPage.on('pageerror',e=>errors.push(e.message));
+ try{
+  await editPage.goto(url);
+  await editPage.setInputFiles('#files',{name:'edit.mid',mimeType:'audio/midi',buffer:midi});
+  await editPage.getByText('edit.mid',{exact:true}).waitFor({state:'visible'});
+  await editPage.locator('#rebuild').click();
+  await editPage.locator('#result').waitFor({state:'visible'});
+  const field=editPage.getByLabel('メロディのMML',{exact:true});
+  const original=await field.inputValue(), originalNotes=parseMML(original);
+  await editPage.locator('#note-editor summary').click();
+  await editPage.getByRole('button',{name:'1音目 半音上げる',exact:true}).click();
+  const up=parseMML(await field.inputValue());
+  assert.deepEqual(up,originalNotes.map((n,i)=>({...n,pitch:n.pitch+(i===0?1:0)})));
+  await editPage.getByRole('button',{name:'2音目 消す',exact:true}).click();
+  assert.deepEqual(parseMML(await field.inputValue()),up.slice(0,1));
+  await editPage.getByRole('button',{name:'1音目 消す',exact:true}).click();
+  assert.match(await editPage.innerText('#status'),/最後の1音/);
+  assert.deepEqual(parseMML(await field.inputValue()),up.slice(0,1));
+  await editPage.getByRole('button',{name:'2音目 元に戻す',exact:true}).click();
+  assert.deepEqual(parseMML(await field.inputValue()),up);
+  await editPage.locator('#rebuild').click();
+  assert.match(await editPage.innerText('#status'),/音符を編集した楽譜/);
+  assert.deepEqual(parseMML(await field.inputValue()),up);
+  const edited=await field.inputValue();
+  const downloadReady=editPage.waitForEvent('download');
+  await editPage.locator('#save-all').click();
+  const downloaded=await readFile(await (await downloadReady).path(),'utf8');
+  assert.equal(downloaded.slice(4).split(',')[0],edited);
+  await editPage.locator('#copy-all').click();
+  assert.match(await editPage.evaluate(()=>navigator.clipboard.readText()),/^MML@/);
+  assert.equal((await editPage.evaluate(()=>navigator.clipboard.readText())).slice(4).split(',')[0],edited);
+  await editPage.getByRole('button',{name:'音符の編集をすべて元に戻す',exact:true}).click();
+  assert.equal(await field.inputValue(),original);
+  const volume=editPage.getByLabel('メロディの音量',{exact:true});
+  await volume.press('Home');
+  await editPage.getByRole('button',{name:'1音目 半音上げる',exact:true}).click();
+  const muted=parseMML(await field.inputValue());
+  assert.equal(muted[0].pitch,up[0].pitch);
+  assert(muted.every(n=>n.velocity===0));
+  await editPage.check('#autosave');
+  await editPage.reload();
+  await editPage.locator('#restore').click();
+  assert.deepEqual(parseMML(await field.inputValue()),muted);
+  await volume.press('End');
+  for(let i=0;i<3;i++)await volume.press('ArrowLeft');
+  assert.deepEqual(parseMML(await field.inputValue()),up);
+  await editPage.locator('#forget').click();
+  console.log('PASS reversible note editing, output, mute and autosave restore');
+ }finally{await editPage.close()}
  assert.deepEqual(errors,[]);
 }finally{
  server.kill();
