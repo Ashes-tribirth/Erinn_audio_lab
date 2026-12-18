@@ -1,3 +1,4 @@
+import {scaleVolume} from './dynamics.js';
 import {parseMML} from './arrange.js';
 
 const key = 'erinn-audio-lab:score:v1';
@@ -20,12 +21,14 @@ function normalize({voices, parts, bpm, instruments, volumes}) {
     const name = index < parts ? instruments[index] : instruments[index] ?? 'ピアノ';
     const volume = index < parts ? volumes[index] : volumes[index] ?? 12;
     if (!allowedNames.has(name) || !inRange(volume, 0, 15)) return null;
-    if (mml && !mml.startsWith('T' + bpm + 'V' + volume)) return null;
+    const reference=voice.reference??mml.replace(/^T[0-9]+V[0-9]+/,'T'+bpm+'V12');
+    if(typeof reference!=='string'||scaleVolume(reference,volume)!==mml)return null;
+    if(mml && (!reference.startsWith('T'+bpm+'V') || [...reference.matchAll(/V([0-9]+)/g)].some(m=>Number(m[1])>12)))return null;
     const notes = parseMML(mml);
     if (mml && !notes.length) return null;
     if (notes.some(n => !inRange(n.pitch, 0, 127) || !Number.isFinite(n.start) ||
-        !Number.isFinite(n.duration) || n.duration <= 0 || n.velocity !== volume / 15)) return null;
-    score.push({index, mml, outOfRange: notes.some(n => n.pitch < 28 || n.pitch > 101)});
+        !Number.isFinite(n.duration) || n.duration <= 0 || n.velocity > volume / 15)) return null;
+    score.push({index, mml, reference, outOfRange: notes.some(n => n.pitch < 28 || n.pitch > 101)});
     names.push(name);
     levels.push(volume);
   }

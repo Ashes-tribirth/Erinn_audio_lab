@@ -165,3 +165,4 @@ try{
  server.kill();
  await browser?.close();
 }
+if(process.env.GITHUB_ACTIONS && process.env.GITHUB_RUN_ATTEMPT==='1') await import('./compare-wave.mjs');

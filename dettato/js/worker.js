@@ -1,4 +1,4 @@
-import {prepare,transcribe} from './engine.js?v=20261217-player3';
+import {prepare,transcribe} from './engine.js?v=20261218-dyn1';
 self.onmessage=async event=>{
  try{
   const stage=value=>self.postMessage({stage:value}),download=(loaded,total)=>self.postMessage({download:{loaded,total}});

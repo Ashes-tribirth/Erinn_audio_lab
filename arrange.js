@@ -1,4 +1,5 @@
 // Common timebase supports both 64th notes and 48th-note triplets.
+import {referenceStrength,withDynamics,writeLevels,scaleVolume} from './dynamics.js';
 const Q = 48;
 const names = ['C','C+','D','D+','E','F','F+','G','G+','A','A+','B'];
 const lengths = [[288,'1.'],[192,'1'],[144,'2.'],[96,'2'],[72,'4.'],[64,'3'],[48,'4'],[36,'8.'],[32,'6'],[24,'8'],[18,'16.'],[16,'12'],[12,'16'],[9,'32.'],[8,'24'],[6,'32'],[4,'48'],[3,'64']];
@@ -93,13 +94,35 @@ function durationParts(ticks) {
  return parts.concat(durationTable[ticks]);
 }
 
+// Stem labels from roles.js and named MIDI tracks. Avoid matching song titles.
+const isBass=track=>/^(?:bass:|[0-9]+:[0-9]+:.*(?:\bbass\b|contrabass|ベース|低音))/i.test(String(track??''));
+
+// Reconsider an outer note only if it is both brief and much weaker than
+// its neighbour, and that neighbour continues stepwise into the next group.
+function isolatedAccent(edge,inner,groups){
+  if(!inner || isLead(edge.track) || isBass(edge.track) || edge.track!==inner.track)return false;
+  const length=edge.end-edge.start;
+  if(length>Q/4 || inner.end-inner.start<length*2 || edge.velocity>inner.velocity*.5
+    || Math.abs(edge.pitch-inner.pitch)<7)return false;
+  const next=groups.get(inner.end);
+  if(!next)return false;
+  for(let d=-4;d<=4;d++){
+    const after=next.get(inner.pitch+d);
+    if(after && after.track===inner.track && after.velocity>edge.velocity)return true;
+  }
+  return false;
+}
+
 // Prefer a connected phrase over an isolated high accent only when
 // both neighbouring pitches and the attack or length support it.
 function melodyIndex(pending,previous,groups) {
   const named=pending.findIndex(n=>isLead(n.track));
   if(named>=0)return named;
   const high=pending[0];
-  if(!previous || previous.end!==high.start || Math.abs(high.pitch-previous.pitch)<7)return 0;
+  if(!previous || previous.end<high.start){
+    return pending.length>=3 && isolatedAccent(high,pending[1],groups)?1:0;
+  }
+  if(previous.end!==high.start || Math.abs(high.pitch-previous.pitch)<7)return 0;
   let best=0, distance=Infinity;
   for(let i=1;i<pending.length;i++){
     const n=pending[i], step=Math.abs(n.pitch-previous.pitch);
@@ -131,7 +154,7 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
     const end=boundaries ? boundaries.get(boundaryKey(rawEnd)) : Math.max(start+grid,Math.round(rawEnd/grid)*grid);
     if(!groups.has(start)) groups.set(start,new Map());
     const pitch=Math.round(n.pitch), group=groups.get(start);
-    const note={start,end,pitch,velocity:n.velocity??.7,track:n.track};
+    const note={start,end,pitch,velocity:n.velocity??.7,strength:n.strength,track:n.track};
     const existing=group.get(pitch);
     if(!existing || (isLead(existing.track)!==isLead(note.track)
       ? isLead(note.track) : existing.velocity<note.velocity)) group.set(pitch,note);
@@ -146,13 +169,23 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
   const timeline=[...groups].sort((a,b)=>a[0]-b[0]);
   // Avoid starting accompaniment across the next labelled vocal entrance.
   const entrances=timeline.filter(([,g])=>[...g.values()].some(n=>isLead(n.track))).map(([t])=>t);
+  const separateBass=voices.length>1 && notes.some(n=>!isBass(n.track));
   let cursor=0;
   for(const [start,group] of timeline) {
     while(entrances[cursor]<=start)cursor++;
     const pending=[...group.values()].sort((a,b)=>b.pitch-a.pitch);
     // Named vocal/lead stems provide stronger evidence than register alone.
-    const lead=melodyIndex(pending,voices[0]?.events.at(-1),groups);
-    const first=pending.splice(Math.max(0,lead),1)[0],last=pending.pop();
+    let lead=melodyIndex(pending,voices[0]?.events.at(-1),groups);
+    if(isBass(pending[lead].track)){
+      const upper=pending.findIndex(n=>!isBass(n.track));
+      if(upper>=0)lead=upper;
+    }
+    const first=pending.splice(lead,1)[0];
+    let low=pending.length-1;
+    const namedBass=pending.findLastIndex(n=>isBass(n.track));
+    if(namedBass>=0)low=namedBass;
+    else if(low>0 && isolatedAccent(pending[low],pending[low-1],groups))low--;
+    const last=pending.splice(low,1)[0];
     const ordered=[first];
     if(last) ordered.push(last);
     const classes=new Set(ordered.map(n=>n.pitch%12));
@@ -178,11 +211,13 @@ function distribute(notes,bpm,players,grid,boundaries=null) {
         const past=v.events.at(-1), busy=past && past.end>start;
         // Do not replace a labelled lead with an accompaniment attack.
         if(busy && isLead(past.track) && !isLead(n.track)) continue;
+        if(separateBass && busy && isBass(past.track) && !isBass(n.track) && !isLead(n.track))continue;
         // Sustain the high and low registers against inner moving accompaniment.
         if(busy && !(isLead(n.track) && !isLead(past.track)) && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
         const role=voices.indexOf(v);
         const reserve=role===0 && !isLead(n.track) && n.end>entrances[cursor];
-        const score=(role===rank?8:0)+(role===0 && rank===0?48:0)-(reserve?110:0)
+        const target=separateBass && isBass(n.track)?1:rank;
+        const score=(role===target?8:0)+(role===target && (target===0 || isBass(n.track))?48:0)-(reserve?110:0)
           -(busy?1000:0)-(past?Math.abs(past.pitch-pitch)*.3:0)
           +(n.track!==undefined && previous.get(v)===n.track?3:0);
         if(score>highScore) { highScore=score; chosen={v,pitch}; }
@@ -377,7 +412,7 @@ function thinAccompaniment(voices){
 }
 
 // Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
-export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0) {
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false) {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
@@ -390,7 +425,13 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, d
     v.events=v.events.filter(n=>isLead(n.track) || (n.end-n.start)*60000>=minMs*sourceBpm*Q);
   }
   const total=Math.max(0,...voices.map(voice=>voice.events.at(-1)?.end||0));
-  return Array.from({length:6},(_,index)=>({index,mml:voices[index]?.events.length?encode(voices[index],0,total,Math.round(playBpm),grid):'',outOfRange:voices[index]?.events.some(note=>note.pitch<28 || note.pitch>101)??false}));
+  const ref=dynamic?referenceStrength(voices.flatMap(v=>v.events)):0;
+  return Array.from({length:6},(_,index)=>{
+    const v=voices[index], events=v?.events??[];
+    const flat=events.length?encode(v,0,total,Math.round(playBpm),grid):'';
+    const mml=dynamic && flat?withDynamics(flat,events,ref):flat;
+    return {index,mml,outOfRange:events.some(note=>note.pitch<28 || note.pitch>101)};
+  });
 }
 
 
@@ -402,11 +443,12 @@ export function rebalanceScore(score, bpm, partCount, instruments, limit=2400, v
   let total=0;
   for(let i=0;i<partCount;i++) {
     const mml=score[i]?.mml||'',volume=Number(volumes[i]??mml.match(/^T\d+V(\d+)/)?.[1]??12);
-    const events=parseMML(mml).map(n=>({pitch:n.pitch,start:toTicks(n.start),end:toTicks(n.start+n.duration)}));
+    const events=parseMML(score[i]?.reference??mml).map(n=>({pitch:n.pitch,level:Math.round(n.velocity*15),start:toTicks(n.start),end:toTicks(n.start+n.duration)}));
     if(mml)total=Math.max(total,toTicks(parseMML(mml+'O4C1').at(-1).start));
-    parts.push({events,volume,instrument:instruments[i],index:i});
+    parts.push({events,volume,scaled:score[i]?.reference!=null,instrument:instruments[i],index:i});
   }
-  const render=p=>p.events.length?encode(p,0,total,Math.round(bpm),3):'';
+  const reference=p=>p.events.length?writeLevels(encode(p,0,total,Math.round(bpm),3),p.events.map(n=>n.level)):'';
+  const render=p=>p.scaled?scaleVolume(reference(p),p.volume):reference(p);
   let mmls=parts.map(render),moved=0;
   for(let round=0;round<12;round++) {
     let best=null;
@@ -442,7 +484,7 @@ export function rebalanceScore(score, bpm, partCount, instruments, limit=2400, v
     if(!best)break;
     parts[best.src]=best.from;parts[best.dst]=best.to;mmls[best.src]=best.a;mmls[best.dst]=best.b;moved+=best.amount;
   }
-  const result=Array.from({length:6},(_,index)=>index<partCount?{...score[index],index,mml:mmls[index],outOfRange:parts[index].events.some(n=>n.pitch<28||n.pitch>101)}:{...score[index],index});
+  const result=Array.from({length:6},(_,index)=>index<partCount?{...score[index],index,mml:mmls[index],...(parts[index].scaled?{reference:reference(parts[index])}:{}),outOfRange:parts[index].events.some(n=>n.pitch<28||n.pitch>101)}:{...score[index],index});
   return {voices:result,moved,overLimit:mmls.some(m=>m.length>limit)};
 }
 

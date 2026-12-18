@@ -1,3 +1,4 @@
+import {measureStrength} from './dettato/js/strength.js';
 let tf;
 
 const RATE = 22050;
@@ -244,5 +245,5 @@ export async function analyzeSamples(samples,sensitivity=.5,progress=()=>{},meth
   progress(0);
   const notes=method==="spectral" ? await spectral(samples,sensitivity,progress) : await basicPitch(samples,sensitivity,progress);
   progress(1);
-  return notes.sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
+  return measureStrength(notes,samples,RATE).sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
 }

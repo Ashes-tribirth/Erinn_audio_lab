@@ -25,6 +25,9 @@
 <option value="5">5パート</option>
 <option value="6">6パート</option></select></label>
 <label>全パートの試聴楽器（一括変更）<select id="all-instruments"></select></label>
+<label>音の強弱<select id="dynamics">
+<option value="on">強弱を反映（文字数に応じて簡略化）</option>
+<option value="off">均一（従来どおり）</option></select></label>
 <label>伴奏の密度<select id="density">
 <option value="normal">標準</option>
 <option value="clear">すっきり（混み合う伴奏音を減らす）</option>
@@ -76,5 +79,5 @@
 <p>全パートのMML保存では、表示中の各パートを順番にカンマで区切り、1つの .mml ファイルにまとめます。ゲーム内には各欄から個別にコピーしてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js"></script>
-<script defer id="app-script" src="./app.js?v=20261217-copy8"></script>
+<script defer id="app-script" src="./app.js?v=20261218-dyn1"></script>
 </html>

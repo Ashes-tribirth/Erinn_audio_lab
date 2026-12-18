@@ -1,4 +1,5 @@
 // Adapted from wesleiwpa/dettato-web, Apache-2.0. See ../NOTICE and ../LICENSE.
+import {measureStrength} from './strength.js';
 import {loadHCQT,SR,HOP} from './hcqt.js?v=20261216-mobile1';
 import {notesFromMaps} from './decode.js';
 import {fillAudioWindow} from './windows.js';
@@ -65,5 +66,5 @@ export async function transcribe(samples,progress=()=>{},report=()=>{},download=
  }
  for(let f=0;f<T;f++)for(let j=0;j<6;j++)for(let k=0;k<KEYS;k++)maps[(j*T+f)*KEYS+k]/=weights[f%weights.length];
  const decoded={};HEADS.forEach((key,j)=>decoded[key]=maps.subarray(j*T*KEYS,(j+1)*T*KEYS));
- return notesFromMaps(decoded,T,front.meta.hop_out,front.meta.thresholds).map(n=>({pitch:n.pitch,start:Math.max(0,n.onset),duration:n.offset-n.onset,velocity:n.conf}));
+ return measureStrength(notesFromMaps(decoded,T,front.meta.hop_out,front.meta.thresholds).map(n=>({pitch:n.pitch,start:Math.max(0,n.onset),duration:n.offset-n.onset,velocity:n.conf})),samples,SR);
 }

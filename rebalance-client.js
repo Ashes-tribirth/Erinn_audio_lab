@@ -3,7 +3,7 @@ export function regroupInWorker(data){
   let worker,timer;
   const finish=(error,result)=>{clearTimeout(timer);if(worker)worker.terminate();error?reject(error):resolve(result)};
   try{
-   worker=new Worker('./rebalance-worker.js?v=20261217-player3');
+   worker=new Worker('./rebalance-worker.js?v=20261218-dyn1');
    worker.onmessage=event=>event.data.error?finish(Error(event.data.error)):finish(null,event.data.result);
    worker.onerror=()=>finish(Error('worker unavailable'));
    timer=setTimeout(()=>finish(Error('worker timed out')),30000);

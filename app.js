@@ -1,3 +1,4 @@
+import {scaleVolume} from './dynamics.js';
 import {saveDraft, readDraft, clearDraft} from './draft.js';
 import {stemTrack} from './roles.js';
 import {Midi} from '@tonejs/midi';
@@ -84,7 +85,7 @@ function render(){
  playBpm=Number(el('tempo').value)||sourceBpm;
  if(playBpm<32||playBpm>255)throw Error('テンポは32〜255の範囲で設定してください。');
  appliedParts=Number(el('parts').value);
- voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),appliedParts,el('density').value,Number(el('min-note').value));
+ voices=arrangeScore(notes,sourceBpm,Math.round(playBpm),appliedParts,el('density').value,Number(el('min-note').value),el('dynamics').value==='on');
  renderVoices();
 }
 function updateRebalanceVisibility(){
@@ -104,7 +105,8 @@ function renderVoices(){
   const key=voiceKey(0,voice.index);
   if(!voiceInstruments.has(key))voiceInstruments.set(key,defaultInstrument);
   if(!voiceVolumes.has(key))voiceVolumes.set(key,12);
-  voice.mml=voice.mml.replace(/^(T\d+)V\d+/,(_,tempo)=>tempo+'V'+voiceVolumes.get(key));
+  voice.reference??=voice.mml;
+  voice.mml=scaleVolume(voice.reference,voiceVolumes.get(key));
   ta.value=voice.mml;
   const instrument=select(previewInstruments,voiceInstruments.get(key));
   instrument.setAttribute('aria-label',label+'の試聴楽器');
@@ -115,7 +117,7 @@ function renderVoices(){
   const copy=action('コピー',async()=>{try{await navigator.clipboard.writeText(voice.mml);status(label+'をコピーしました。')}catch{ta.focus();ta.select();status('楽譜を選択しました。コピーを選んでください。')}});
   function refreshCount(){const excessive=voice.mml.length>2400;heading.textContent=label+'　'+voice.mml.length+' / 2400文字'+(excessive?'（上限超過）':'');overflow.hidden=!excessive;copy.disabled=excessive||!voice.mml;updateRebalanceVisibility();}
   const volume=dom('input');volume.type='range';volume.min='0';volume.max='15';volume.value=String(voiceVolumes.get(key));volume.setAttribute('aria-label',label+'の音量');
-  const value=dom('span',volume.value);volume.oninput=()=>{scoreRevision++;voiceVolumes.set(key,Number(volume.value));value.textContent=volume.value;voice.mml=voice.mml.replace(/^(T\d+)V\d+/,(_,tempo)=>tempo+'V'+volume.value);ta.value=voice.mml;refreshCount();status(label+'の音量を変更しました。次の試聴から反映されます。')};
+  const value=dom('span',volume.value);volume.oninput=()=>{scoreRevision++;voiceVolumes.set(key,Number(volume.value));value.textContent=volume.value;voice.mml=scaleVolume(voice.reference,Number(volume.value));ta.value=voice.mml;refreshCount();status(label+'の音量を変更しました。次の試聴から反映されます。')};
   volume.onchange=persist;
   const volumeField=field('音量（次の試聴から反映）',volume);volumeField.append(value);refreshCount();
   box.append(heading,field('試聴楽器',instrument),volumeField,ta,copy,action('試聴',()=>play(parseMML(voice.mml).map(n=>({...n,voiceKey:key})))),action('MML保存',()=>save(voice.mml,'text/plain','erinn-'+label+'.mml')),overflow);
