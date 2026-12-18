@@ -1,8 +1,9 @@
 // Quantize only after voice allocation, preserving pitch and each attack.
 export function tidyRhythm(voices, mode, beatTicks=48) {
-  if(mode!=='beats' && mode!=='tidy')return;
+  const standard=mode==='standard';
+  if(!standard && mode!=='beats' && mode!=='tidy')return;
   const bar=4*beatTicks, straight=beatTicks/4, triplet=beatTicks/6;
-  const tolerance=mode==='tidy'?6:4;
+  const tolerance=standard?straight/2:mode==='tidy'?6:4;
   const points=new Map();
   for(const {events} of voices)for(const {start,end} of events)for(const tick of [start,end]){
     const measure=Math.floor(tick/bar), set=points.get(measure)??new Set();
@@ -21,6 +22,10 @@ export function tidyRhythm(voices, mode, beatTicks=48) {
     return {regular,tuplet,tripletEvidence,straightEvidence};
   }
   for(const [measure,set] of points){
+    if(standard){
+      for(const t of set)if(t%straight!==0)rounded.set(t,near(t,straight));
+      continue;
+    }
     const barFit=evidenceFor(set), local=new Map();
     const step=barFit.tripletEvidence>=2&&barFit.tuplet+2<barFit.regular?triplet:straight;
     steps.set(measure,step);
@@ -71,11 +76,11 @@ export function tidyRhythm(voices, mode, beatTicks=48) {
   for(const {events} of voices)for(let i=0;i<events.length;i++){
     const event=events[i];
     event.start=target(event.start);event.end=target(event.end);
-    if(mode!=='tidy'||i+1===events.length)continue;
+    if((!standard&&mode!=='tidy')||i+1===events.length)continue;
     // Bridge a tiny gap after a held note but retain the next attack.
     const next=target(events[i+1].start),gap=next-event.end;
     const step=steps.get(Math.floor(event.start/bar))??straight;
-    if(gap>0 && gap<=beatTicks/8 && event.end-event.start>=step)event.end=next;
+    if(gap>0 && (standard?gap<straight:gap<=beatTicks/8 && event.end-event.start>=step))event.end=next;
   }
 }
 
@@ -83,7 +88,7 @@ export function tidyRhythm(voices, mode, beatTicks=48) {
 // a monophonic phrase. Only clean a repeated pattern, before voice allocation.
 // A substantial overlap, near-simultaneous attack, or second track is a veto.
 export function trimReleaseBleed(notes,mode){
-  if((mode!=='beats'&&mode!=='tidy')||notes.length<4)return notes;
+  if((mode!=='standard'&&mode!=='beats'&&mode!=='tidy')||notes.length<4)return notes;
   const sorted=notes.map((note,index)=>({note,index})).sort((a,b)=>a.note.start-b.note.start);
   const track=sorted[0].note.track, trims=[];
   if(sorted.some(({note:n})=>n.track!==track||!Number.isFinite(n.start)||!Number.isFinite(n.duration)||n.duration<=0))return notes;
@@ -99,4 +104,25 @@ export function trimReleaseBleed(notes,mode){
   const result=notes.slice();
   for(const [index,duration] of trims)result[index]={...notes[index],duration};
   return result;
+}
+
+
+// Only combine a quiet audio continuation which Basic Pitch did not mark
+// as a separate attack. Unknown or confirmed attacks always remain distinct.
+export function joinWeakTails(notes,bpm){
+  const step=15/bpm, byPitch=new Map(), updates=new Map(), removed=new Set();
+  for(const n of [...notes].sort((a,b)=>a.start-b.start)){
+    if(!Number.isFinite(n.start)||!Number.isFinite(n.duration)||n.duration<=0)continue;
+    let group=byPitch.get(n.track);
+    if(!group)byPitch.set(n.track,group=new Map());
+    const prior=group.get(n.pitch), current=updates.get(prior)??prior;
+    const end=n.start+n.duration, previousEnd=current?current.start+current.duration:Infinity;
+    if(current && current.onsetConfirmed===true && n.onsetConfirmed===false &&
+       n.duration<step && n.velocity>0 && n.velocity<current.velocity*.65 &&
+       Number.isFinite(n.strength) && n.strength>0 && n.strength<current.strength*.65 &&
+       n.start>=previousEnd-1e-7 && n.start-previousEnd<step && end>previousEnd){
+      updates.set(prior,{...current,duration:end-current.start});removed.add(n);
+    }else group.set(n.pitch,n);
+  }
+  return removed.size?notes.filter(n=>!removed.has(n)).map(n=>updates.get(n)??n):notes;
 }

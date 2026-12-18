@@ -132,6 +132,7 @@ async function play(events){
 async function startFromPosition(){
  const id=playId;
  const events=selection;
+ let failure='音声を開始できませんでした。消音設定と音量を確認し、もう一度お試しください。';
  pause.disabled=seek.disabled=true;
  showPosition(position);
  try{
@@ -143,8 +144,10 @@ async function startFromPosition(){
  if(id!==playId)return;
  if(ctx.state!=='running')throw Error('音声が停止中です。音量や他のアプリを確認し、もう一度お試しください。');
  status('楽器音源を読み込み中…');
+ failure='楽器音源を読み込めません。ページを再読み込みしてお試しください。';
  await prepareSynth();
  if(id!==playId || pauseIfInterrupted())return;
+ failure='試聴を開始できませんでした。ページを再読み込みしてお試しください。';
  for(const event of events){const key=event.voiceKey;if(!voiceInstruments.has(key))voiceInstruments.set(key,'ピアノ');}
  for(const key of new Set(events.map(event=>event.voiceKey)))configureChannel(instrumentChannel(key),voiceInstruments.get(key));
  const timeline=[];
@@ -193,7 +196,8 @@ async function startFromPosition(){
  tick();
  }catch(error){
   if(id!==playId)return;
-  stop();status(error.message);
+  console.warn('Preview start failed:',error);
+  stop();status(failure);
  }
 }
 

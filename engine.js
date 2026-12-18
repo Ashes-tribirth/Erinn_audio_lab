@@ -46,7 +46,7 @@ export function noteDecoder(sensitivity, out) {
   const attack = .63 - .29*sensitivity;
   function finish(v, pitch, end) {
     if (v.start !== null && end-v.start >= .050) {
-      out.push({pitch:pitch+21, start:v.start, duration:end-v.start, velocity:Math.min(1,v.peak)});
+      out.push({pitch:pitch+21, start:v.start, duration:end-v.start, velocity:Math.min(1,v.peak),onsetConfirmed:v.onsetConfirmed});
     }
     v.start = null;
     v.peak = 0;
@@ -69,8 +69,12 @@ export function noteDecoder(sensitivity, out) {
         if (energy >= sustain) {
           if (v.start === null && (peak || onset >= attack || energy > sustain+.09)) {
             v.start = peak ? peakTime : time;
+            v.onsetConfirmed = peak || onset >= attack;
           }
-          if(v.start !== null && time-v.start <= .080) v.attackPeak=Math.max(v.attackPeak,onset,v.prev);
+          if(v.start !== null && time-v.start <= .080){
+            v.attackPeak=Math.max(v.attackPeak,onset,v.prev);
+            v.onsetConfirmed ||= peak || onset >= attack;
+          }
           if(v.start!==null){v.last=time; v.peak=Math.max(v.peak,energy);}
         } else if (v.start !== null && time-v.last > .046) {
           finish(v,pitch,v.last+interval);

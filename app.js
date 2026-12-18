@@ -1,4 +1,5 @@
 import {losslessTempoCorrection,applyPlaybackTempo} from './tempo-correction.js';
+import {suppressGhosts} from './ghosts.js';
 import {compactScore} from './compact.js';
 import {energyBins,estimatePulse} from './pulse.js';
 import {scaleVolume} from './dynamics.js';
@@ -44,13 +45,17 @@ const {play, stop, changeVoice} = createPreview({
 });
 let files = [], notes = [], voices = [], urls = [];
 let envelope=null,pulse=null,appliedMode='normal',arrangementBpm=120;
-function canPreferLead(){
- return files.length===1&&!/\.midi?$/i.test(files[0].name)&&el('method').value==='ai'&&el('density').value==='normal';
+let removedGhosts=[];
+const restoredGhosts=new Set();
+function canSuppressGhosts(){
+ return files.length===1&&!/\.midi?$/i.test(files[0].name)&&el('method').value==='ai';
 }
+function canPreferLead(){return canSuppressGhosts()&&el('density').value==='normal';}
 function updateModeHint(){
  const compact=el('density').value==='compact';
  el('compact-hint').hidden=!compact;el('rhythm').disabled=compact;
  el('keep-lead').disabled=!canPreferLead();
+ el('suppress-ghosts').disabled=!canSuppressGhosts();
 }
 el('density').onchange=updateModeHint;
 el('method').onchange=updateModeHint;
@@ -160,15 +165,26 @@ function render(){
  const tempo=manual||bpm;
  if(tempo<32||tempo>255)throw Error('テンポは32〜255の範囲で設定してください。');
  const count=Number(el('parts').value),dynamic=el('dynamics').value==='on',minMs=Number(el('min-note').value);
+ const rhythm=el('rhythm').value;
+ const filtered=suppressGhosts(notes,canSuppressGhosts()&&el('suppress-ghosts').checked,restoredGhosts);
+ const arrange=(base,perform,gridBeatTicks)=>arrangeScore(filtered.notes,base,perform,count,mode,minMs,dynamic,el('method').value==='spectral',rhythm,audioOnly,canPreferLead()&&el('keep-lead').checked,gridBeatTicks);
  let nextScore=mode==='compact'
-   ?compactScore(notes,bpm,Math.round(tempo),count,envelope,dynamic,minMs)
-   :arrangeScore(notes,bpm,Math.round(tryTempoCorrection?bpm:tempo),count,mode,minMs,dynamic,el('method').value==='spectral',el('rhythm').value,audioOnly,canPreferLead()&&el('keep-lead').checked);
+   ?compactScore(filtered.notes,bpm,Math.round(tempo),count,envelope,dynamic,minMs)
+   :arrange(bpm,Math.round(tryTempoCorrection?bpm:tempo));
  if(!nextScore.some(v=>v.mml))throw Error('演奏できる音がありません。短い音を残すか、標準に戻してください。');
  const corrected=tryTempoCorrection?losslessTempoCorrection(nextScore,bpm,pulse,count):null;
- if(corrected)nextScore=corrected.voices;
+ if(corrected){
+  // A validated half/double correction changes what counts as a sixteenth.
+  // Change only the grid, not the voice allocation's time base.
+  const beatTicks=48*bpm/corrected.bpm;
+  const adjusted=rhythm==='standard'&&Number.isInteger(beatTicks/4)
+   ?losslessTempoCorrection(arrange(bpm,bpm,beatTicks),bpm,pulse,count):null;
+  nextScore=adjusted?.bpm===corrected.bpm?adjusted.voices:corrected.voices;
+ }
  const inferred=corrected?.bpm??bpm;
  const playback=manual||inferred;
  if(tryTempoCorrection&&manual&&manual!==inferred)nextScore=applyPlaybackTempo(nextScore,Math.round(manual));
+ removedGhosts=filtered.removed;
  appliedMode=mode;arrangementBpm=inferred;playBpm=playback;appliedParts=count;
  clearPages();clearNoteEdits();voices=nextScore;renderVoices();
 }
@@ -273,8 +289,25 @@ function updateRebalanceVisibility(){
  el('page-label').hidden=!pages.length;
  if(!pages.length)el('page-info').textContent=originalScore?'圧縮後の全曲を表示しています。':'';
 }
+function renderGhostReview(){
+ const section=el('ghost-review'), count=el('ghost-count'), rows=el('ghost-rows');
+ section.hidden=!removedGhosts.length;rows.replaceChildren();
+ if(!removedGhosts.length)return;
+ count.textContent='除外した倍音候補：'+removedGhosts.length+'音';
+ for(const n of removedGhosts.slice(0,40)){
+  const row=dom('div');row.className='edit-row';
+  row.append(dom('span',n.start.toFixed(2)+'秒 '+pitchLabel(n.pitch)),action('この音を戻す',async()=>{
+   if(hasEdits()||converting)throw Error('変換中・編集中は戻せません。編集を元に戻してからお試しください。');
+   restoredGhosts.add(n);
+   try{await convert()}catch(error){restoredGhosts.delete(n);throw error}
+  }));
+  rows.append(row);
+ }
+ if(removedGhosts.length>40)rows.append(dom('p','先頭40音を表示しています。設定をオフにすると、すべての候補が対象から外れます。'));
+}
 function renderVoices(){
  el('voices').replaceChildren();
+ renderGhostReview();
  el('summary').textContent=!notes.length?'復元した楽譜 ／ '+playBpm+' BPM':(appliedMode==='compact'?'全曲優先 ／ ':'')+notes.length+'音を採譜 ／ 推定 '+arrangementBpm+' BPM ／ 演奏 '+Math.round(playBpm)+' BPM';
  let tooLong=false,rangeProblem=false;
  for(const voice of voices.slice(0,appliedParts)){
@@ -306,10 +339,10 @@ function renderVoices(){
  }
  syncInstrumentSelector();
  el('result').hidden=false;updateRebalanceVisibility();renderNoteEditor();persist();
- status(tooLong||rangeProblem?'文字数または音域に問題があるパートがあります。':'楽譜ができました。');
+ status(tooLong?'2,400文字を超えているパートがあります。':rangeProblem?'楽譜ができました。一部の音はゲーム内で高さが変わる場合があります。':'楽譜ができました。');
 }
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
-const conversionControls=['files','rebuild','method','sense','restore','parts','tempo','rhythm','density','dynamics','keep-lead','min-note','all-instruments','play'];
+const conversionControls=['files','rebuild','method','sense','restore','parts','tempo','rhythm','density','dynamics','keep-lead','suppress-ghosts','min-note','all-instruments','play'];
 function setConverting(active){
  for(const id of conversionControls)el(id).disabled=active;
  if(!active)updateModeHint();
@@ -406,7 +439,7 @@ async function convertAttempt(method,sensitivity,list){
   }
   cancelButton.hidden=switchButton.hidden=true;
   if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');
-  notes=pending;sourceKey=key;envelope=energy;pulse=midiTempo?null:undefined;
+  notes=pending;restoredGhosts.clear();sourceKey=key;envelope=energy;pulse=midiTempo?null:undefined;
   sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));
   await renderConversion();
   return false;
@@ -430,7 +463,9 @@ async function choose(list){
  scoreRevision++;stop();
  voiceInstruments.clear();allInstruments.value=defaultInstrument;voiceVolumes.clear();
  for(const u of urls)URL.revokeObjectURL(u);
- urls=[];clearPages();clearNoteEdits();files=list;envelope=null;pulse=null;notes=[];voices=[];sourceKey='';
+ urls=[];clearPages();clearNoteEdits();files=list;envelope=null;pulse=null;notes=[];restoredGhosts.clear();removedGhosts=[];voices=[];sourceKey='';
+ el('tempo').value='';
+ el('source-selection').textContent=list.length===1?list[0].name:list.length+'件の音源を選択中';
  el('original').replaceChildren();el('result').hidden=true;
  el('switch-spectral').hidden=el('switch-ai').hidden=true;
  for(const file of files)original(file);
@@ -498,7 +533,8 @@ restore.onclick=()=>{
  }
  stop();scoreRevision++;
  for(const u of urls)URL.revokeObjectURL(u);
- urls=[];files=[];envelope=null;pulse=null;notes=[];sourceKey='';
+ urls=[];files=[];envelope=null;pulse=null;notes=[];restoredGhosts.clear();removedGhosts=[];sourceKey='';
+ el('source-selection').textContent='MP3 / WAV / MIDI';
  el('rebuild').disabled=true;el('rebuild').textContent='変換する';
  el('original').replaceChildren();el('switch-spectral').hidden=el('switch-ai').hidden=true;
  updateModeHint();

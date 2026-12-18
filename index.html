@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#121518">
 <title>Erinn Audio Lab｜音源から楽譜へ</title>
-<link rel="stylesheet" href="./style.css?v=20261219-studio1">
+<link rel="stylesheet" href="./style.css?v=20261219-feedback1">
 <main>
 
 <nav class="masthead" aria-label="Erinn Audio Lab">
@@ -32,7 +32,7 @@
 <div class="panel-heading"><span class="step-no" aria-hidden="true">01</span><h2 id="source-heading">音源を選ぶ</h2></div>
 <label class="drop" for="files">
   <span class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-  <span class="drop-title">曲を選ぶ</span><span class="file-types" aria-hidden="true">MP3 / WAV / MIDI</span>
+  <span class="drop-title">曲を選ぶ</span><span class="file-types" id="source-selection" aria-live="polite">MP3 / WAV / MIDI</span>
   <input type="file" id="files" aria-label="曲を選ぶ" aria-describedby="source-hint" accept=".mp3,.wav,.mid,.midi,audio/*" multiple>
 </label>
 <div id="original"></div>
@@ -52,9 +52,10 @@
 <option value="6">6パート</option></select></label>
 <label>試聴楽器（一括）<select id="all-instruments"></select></label>
 <label>音符のタイミング<select id="rhythm">
+<option value="standard" selected>拍に合わせる（16分音符）</option>
 <option value="faithful">原音のまま</option>
-<option value="beats">拍に合わせる</option>
-<option value="tidy">拍補正＋隙間をつなぐ</option>
+<option value="beats">拍に合わせる（三連符も推定）</option>
+<option value="tidy">三連符も推定＋隙間をつなぐ</option>
 </select></label>
 <label>演奏テンポ（BPM）<input id="tempo" type="number" min="32" max="255" placeholder="自動"></label>
 </div>
@@ -82,8 +83,10 @@
 </div>
 <label class="check-setting"><input id="keep-lead" type="checkbox" disabled>旋律パートのつながりを優先する</label>
 <p>標準編曲・標準AIで音声を1つ選んだときに使えます。伴奏の配分も変わるため、結果を試聴して使い分けてください。</p>
+<label class="check-setting"><input id="suppress-ghosts" type="checkbox" disabled>短く弱い倍音候補を省く</label>
+<p>標準AIで音声を1つ選んだときに使えます。除外した音は、変換結果から1音ずつ戻せます。</p>
 <p>変換後も設定を変更できます。試聴楽器は選ぶとすぐに反映され、その他は「設定を反映」を押すと変わります。すっきりは3パート以上で有効です。</p>
-<p>演奏テンポは推定テンポを基準に速さを変えます。音声の拍補正では、単旋律で続くごく短い音の重なりも整えます。音のつながりを残したい場合は「原音のまま」を選んでください。</p>
+<p>演奏テンポは推定テンポを基準に速さを変えます。標準の拍補正では16分音符を基準に、短い隙間をつなぎます。原音のタイミングを優先する場合は「原音のまま」、三連符を残したい曲は「三連符も推定」を選んでください。</p>
 <p id="compact-hint" hidden>全曲優先は音の位置と長さを拍に合わせ、弱い音や重なる音を減らします。曲によっては上限を超えます。元のタイミングを重視する場合は「標準」を選んでください。</p>
 </details>
 <div class="convert-action"><button id="rebuild" type="button" disabled>変換する</button></div>
@@ -105,6 +108,7 @@
 <span id="saved" role="status"></span></div>
 <section class="panel result-panel" id="result" hidden><div class="panel-heading"><span class="step-no" aria-hidden="true">03</span><h2>演奏用の楽譜</h2></div>
 <p id="summary"></p>
+<details id="ghost-review" hidden><summary id="ghost-count"></summary><p>音を戻しても、採譜はやり直しません。</p><div id="ghost-rows"></div></details>
 <p id="preview-status" role="status" aria-live="polite"></p>
 <div class="tools">
 <button id="play">全パートを試聴</button>
@@ -152,5 +156,5 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261218-switch1"></script>
+<script defer id="app-script" src="./app.js?v=20261219-feedback1"></script>
 </html>

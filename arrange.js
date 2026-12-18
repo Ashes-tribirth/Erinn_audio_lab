@@ -1,4 +1,4 @@
-import {tidyRhythm,trimReleaseBleed} from './quantize.js';
+import {tidyRhythm,trimReleaseBleed,joinWeakTails} from './quantize.js';
 // Common timebase supports both 64th notes and 48th-note triplets.
 import {referenceStrength,withDynamics,writeLevels,scaleVolume} from './dynamics.js';
 const Q = 48;
@@ -434,18 +434,21 @@ function thinAccompaniment(voices){
 }
 
 // Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
-export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false,keepLead=false) {
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false,keepLead=false,rhythmBeatTicks=Q) {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
-  if(audioOnly)notes=trimReleaseBleed(notes,rhythm);
+  if(audioOnly){
+    if(rhythm==='standard')notes=joinWeakTails(notes,sourceBpm*Q/rhythmBeatTicks);
+    notes=trimReleaseBleed(notes,rhythm);
+  }
   const grid=chooseGrid(notes,sourceBpm);
   const boundaries=mixedBoundaries(notes,sourceBpm);
   let low=Infinity,high=-Infinity;
   if(audioOnly&&keepLead)for(const n of notes){low=Math.min(low,n.pitch);high=Math.max(high,n.pitch)}
   const supportedLead=audioOnly&&keepLead&&partCount>1&&high-low>=19;
   const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries,spectral && density==='clear' && partCount===3,supportedLead);
-  tidyRhythm(voices,rhythm,Q);
+  tidyRhythm(voices,rhythm,rhythm==='standard'?rhythmBeatTicks:Q);
   if(density==='clear')thinAccompaniment(voices);
   // Apply after allocation to keep the melody and all retained onsets intact.
   if(minMs>0)for(const v of voices.slice(1)){

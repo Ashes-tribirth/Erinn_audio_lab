@@ -85,7 +85,9 @@ try{
  assert(await page.locator('#rebuild').isDisabled());
  async function stageAndConvert(name,mimeType,buffer){
   await page.setInputFiles('#files',{name,mimeType,buffer});
-  await page.getByText(name,{exact:true}).waitFor({state:'visible'});
+  await page.locator('#original').getByText(name,{exact:true}).waitFor({state:'visible'});
+  assert.equal(await page.locator('#source-selection').innerText(),name);
+  assert.equal(await page.locator('#tempo').inputValue(),'');
   assert(await page.locator('#result').isHidden());
   assert(await page.locator('#progress').isHidden());
   assert.equal(await page.locator('#rebuild').innerText(),'変換する');
@@ -94,6 +96,7 @@ try{
  }
  await page.locator('summary').first().click();
  await page.selectOption('#method','spectral');
+ await page.locator('#tempo').fill('83');
  await stageAndConvert('chord.wav','audio/wav',chord());
  await page.locator('#result').waitFor({state:'visible'});
  const parts=await page.locator('#voices textarea').evaluateAll(nodes=>nodes.map(n=>n.value));
@@ -212,10 +215,15 @@ try{
  // corrects timing but must not turn the repeated note into a tie.
  const rhythmMidi=Buffer.from('4d546864000000060000000100604d54726b0000001400903c605e803c0004903c605e803c0000ff2f00','hex');
  await stageAndConvert('near-beat.mid','audio/midi',rhythmMidi);
- await page.getByText('near-beat.mid',{exact:true}).waitFor({state:'visible'});
+ await page.locator('#original').getByText('near-beat.mid',{exact:true}).waitFor({state:'visible'});
  await page.locator('#result').waitFor({state:'visible'});
+ assert.equal(await page.inputValue('#rhythm'),'standard');
+ const defaultRhythm=await melody.inputValue();
+ assert.deepEqual(parseMML(defaultRhythm).map(n=>[n.pitch,n.start,n.duration]),[[60,0,.5],[60,.5,.5]]);
+ await page.selectOption('#rhythm','faithful');
+ await page.locator('#rebuild').click();
  const faithful=await melody.inputValue();
- assert.equal(await page.inputValue('#rhythm'),'faithful');
+ assert.notEqual(faithful,defaultRhythm);
  assert.equal(parseMML(faithful).length,2);
  await page.selectOption('#rhythm','beats');
  await page.locator('#rebuild').click();
@@ -302,8 +310,8 @@ try{
   await file.setInputFiles({name:'later.mid',mimeType:'audio/midi',buffer:last});
   assert(await preboot.locator('#rebuild').isDisabled());
   releaseApp();
-  await preboot.getByText('later.mid',{exact:true}).waitFor({state:'visible'});
-  assert.equal(await preboot.getByText('earlier.wav',{exact:true}).count(),0);
+  await preboot.locator('#original').getByText('later.mid',{exact:true}).waitFor({state:'visible'});
+  assert.equal(await preboot.locator('#original').getByText('earlier.wav',{exact:true}).count(),0);
   assert(await preboot.locator('#result').isHidden());
   assert(await preboot.locator('#progress').isHidden());
   await preboot.selectOption('#parts','1');
@@ -320,11 +328,14 @@ try{
   await preboot.locator('#status').filter({hasText:'音源を選択しました'}).waitFor({state:'visible'});
   assert(await preboot.locator('#result').isHidden());
   assert.equal(await file.inputValue(),'');
+  assert.equal(await preboot.inputValue('#tempo'),'');
+  assert.equal(await preboot.innerText('#source-selection'),'later.mid');
   await preboot.locator('#rebuild').click();
   await preboot.locator('#result').waitFor({state:'visible'});
-  assert.equal(await preboot.getByLabel('メロディのMML',{exact:true}).inputValue(),mml);
+  const repeatedMml=await preboot.getByLabel('メロディのMML',{exact:true}).inputValue();
+  assert.equal(repeatedMml,mml.replace(/^T90/,'T120'));
   await file.setInputFiles({name:'broken.wav',mimeType:'audio/wav',buffer:Buffer.from('not a wav')});
-  await preboot.getByText('broken.wav',{exact:true}).waitFor({state:'visible'});
+  await preboot.locator('#original').getByText('broken.wav',{exact:true}).waitFor({state:'visible'});
   assert(await preboot.locator('#result').isHidden());
   await preboot.locator('#rebuild').click();
   await preboot.locator('#status').filter({hasText:'再生できません'}).waitFor({state:'visible'});
@@ -355,7 +366,7 @@ try{
  try{
   await editPage.goto(url);
   await editPage.setInputFiles('#files',{name:'edit.mid',mimeType:'audio/midi',buffer:midi});
-  await editPage.getByText('edit.mid',{exact:true}).waitFor({state:'visible'});
+  await editPage.locator('#original').getByText('edit.mid',{exact:true}).waitFor({state:'visible'});
   await editPage.locator('#rebuild').click();
   await editPage.locator('#result').waitFor({state:'visible'});
   const field=editPage.getByLabel('メロディのMML',{exact:true});
@@ -432,9 +443,9 @@ try{
   await switchPage.locator('summary').first().click();
   await switchPage.selectOption('#method','dettato');
   await switchPage.selectOption('#parts','1');
-  await switchPage.locator('#tempo').fill('90');
   await switchPage.setInputFiles('#files',{name:'same-source.wav',mimeType:'audio/wav',buffer:chord()});
-  await switchPage.getByText('same-source.wav',{exact:true}).waitFor({state:'visible'});
+  await switchPage.locator('#original').getByText('same-source.wav',{exact:true}).waitFor({state:'visible'});
+  await switchPage.locator('#tempo').fill('90');
   await switchPage.locator('#rebuild').click();
   await switchPage.locator('#status').filter({hasText:'音声を開いています'}).waitFor({state:'visible'});
   await switchPage.getByRole('button',{name:'標準AIに切り替える',exact:true}).click();
@@ -461,6 +472,20 @@ try{
   assert.deepEqual(await switchPage.evaluate(()=>window.__dettatoTest.starts),[16000,22050]);
   console.log('PASS live dettato switch waits for old decode, ignores stale worker and keeps settings');
  }finally{await switchPage.close()}
+ const unavailable=await context.newPage();
+ try{
+  await unavailable.addInitScript(()=>{
+   window.AudioContext=class{resume(){return Promise.reject(new Error('Failed to start the audio device'))}};
+  });
+  await unavailable.goto(url);
+  const one=Buffer.from('4d546864000000060000000100604d54726b0000000c00903c6060803c0000ff2f00','hex');
+  await unavailable.setInputFiles('#files',{name:'one.mid',mimeType:'audio/midi',buffer:one});
+  await unavailable.click('#rebuild');
+  await unavailable.locator('#result').waitFor({state:'visible'});
+  await unavailable.click('#play');
+  await unavailable.locator('#status').filter({hasText:'音声を開始できませんでした'}).waitFor({state:'visible'});
+  assert.doesNotMatch(await unavailable.innerText('#status'),/Failed to start/);
+ }finally{await unavailable.close()}
  assert.deepEqual(errors,[]);
 }finally{
  server.kill();
