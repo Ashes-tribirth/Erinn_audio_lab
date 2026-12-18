@@ -472,6 +472,25 @@ try{
   assert.deepEqual(await switchPage.evaluate(()=>window.__dettatoTest.starts),[16000,22050]);
   console.log('PASS live dettato switch waits for old decode, ignores stale worker and keeps settings');
  }finally{await switchPage.close()}
+ const rangePage=await context.newPage();
+ try{
+  await rangePage.goto(url);
+  const extremes=Buffer.from('4d546864000000060000000100604d54726b0000001400901b6060801b00009066606080660000ff2f00','hex');
+  await rangePage.setInputFiles('#files',{name:'range.mid',mimeType:'audio/midi',buffer:extremes});
+  await rangePage.click('#rebuild');
+  const exported=rangePage.getByLabel('メロディのMML',{exact:true});
+  assert.deepEqual(parseMML(await exported.inputValue()).map(n=>n.pitch),[39,90]);
+  assert.match(await rangePage.innerText('#fold-summary'),/2音/);
+  assert(await rangePage.locator('#suppress-ghosts').isDisabled());
+  await rangePage.locator('.settings-panel details summary').click();
+  await rangePage.uncheck('#fold-range');await rangePage.click('#rebuild');
+  assert.deepEqual(parseMML(await exported.inputValue()).map(n=>n.pitch),[27,102]);
+  assert(await rangePage.locator('#fold-summary').isHidden());
+  await rangePage.check('#fold-range');
+  await rangePage.selectOption('#all-instruments','バスドラム');await rangePage.click('#rebuild');
+  assert.deepEqual(parseMML(await exported.inputValue()).map(n=>n.pitch),[27,102]);
+  assert.match(await rangePage.innerText('#fold-summary'),/0音/);
+ }finally{await rangePage.close()}
  const unavailable=await context.newPage();
  try{
   await unavailable.addInitScript(()=>{

@@ -1,3 +1,4 @@
+import {foldPitch} from './pitch-range.js';
 import {tidyRhythm,trimReleaseBleed,joinWeakTails} from './quantize.js';
 // Common timebase supports both 64th notes and 48th-note triplets.
 import {referenceStrength,withDynamics,writeLevels,scaleVolume} from './dynamics.js';
@@ -434,10 +435,10 @@ function thinAccompaniment(voices){
 }
 
 // Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
-export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false,keepLead=false,rhythmBeatTicks=Q) {
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false,keepLead=false,rhythmBeatTicks=Q,pitchRanges=null) {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
-  if (notes.some(note=>note.pitch<12 || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
+  if (notes.some(note=>note.pitch<(pitchRanges?0:12) || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
   if(audioOnly){
     if(rhythm==='standard')notes=joinWeakTails(notes,sourceBpm*Q/rhythmBeatTicks);
     notes=trimReleaseBleed(notes,rhythm);
@@ -457,10 +458,18 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, d
   const total=Math.max(0,...voices.map(voice=>voice.events.at(-1)?.end||0));
   const ref=dynamic?referenceStrength(voices.flatMap(v=>v.events)):0;
   return Array.from({length:6},(_,index)=>{
-    const v=voices[index], events=v?.events??[];
-    const flat=events.length?encode(v,0,total,Math.round(playBpm),grid):'';
+    const v=voices[index];
+    let folded=0;
+    const events=(v?.events??[]).map(n=>{
+      const pitch=foldPitch(n.pitch,pitchRanges?.[index]);
+      if(pitch===n.pitch)return n;
+      folded++;
+      return {...n,pitch};
+    });
+    if(events.some(n=>n.pitch<12))throw Error('MMLに記録できない低さの音があります。打楽器以外のパートは音域折り返しを利用できます。');
+    const flat=events.length?encode({...v,events},0,total,Math.round(playBpm),grid):'';
     const mml=dynamic && flat?withDynamics(flat,events,ref):flat;
-    return {index,mml,outOfRange:events.some(note=>note.pitch<28 || note.pitch>101)};
+    return {index,mml,...(pitchRanges?{folded}:{}),outOfRange:events.some(note=>note.pitch<28 || note.pitch>101)};
   });
 }
 

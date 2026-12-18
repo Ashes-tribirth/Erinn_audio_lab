@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#121518">
 <title>Erinn Audio Lab｜音源から楽譜へ</title>
-<link rel="stylesheet" href="./style.css?v=20261219-feedback1">
+<link rel="stylesheet" href="./style.css?v=20261219-muse1">
 <main>
 
 <nav class="masthead" aria-label="Erinn Audio Lab">
@@ -83,8 +83,10 @@
 </div>
 <label class="check-setting"><input id="keep-lead" type="checkbox" disabled>旋律パートのつながりを優先する</label>
 <p>標準編曲・標準AIで音声を1つ選んだときに使えます。伴奏の配分も変わるため、結果を試聴して使い分けてください。</p>
-<label class="check-setting"><input id="suppress-ghosts" type="checkbox" disabled>短く弱い倍音候補を省く</label>
+<label class="check-setting"><input id="suppress-ghosts" type="checkbox" checked disabled>弱い倍音・短い誤検出候補を省く</label>
 <p>標準AIで音声を1つ選んだときに使えます。除外した音は、変換結果から1音ずつ戻せます。</p>
+<label class="check-setting"><input id="fold-range" type="checkbox" checked>ゲームの楽譜試聴範囲（E1〜F7）に収める</label>
+<p>範囲外の音だけ、音名を変えずにオクターブを移します。実演時の楽器別音域は未確認です。バスドラムには適用しません。楽器を変えた後は「設定を反映」で書き出しに反映できます。</p>
 <p>変換後も設定を変更できます。試聴楽器は選ぶとすぐに反映され、その他は「設定を反映」を押すと変わります。すっきりは3パート以上で有効です。</p>
 <p>演奏テンポは推定テンポを基準に速さを変えます。標準の拍補正では16分音符を基準に、短い隙間をつなぎます。原音のタイミングを優先する場合は「原音のまま」、三連符を残したい曲は「三連符も推定」を選んでください。</p>
 <p id="compact-hint" hidden>全曲優先は音の位置と長さを拍に合わせ、弱い音や重なる音を減らします。曲によっては上限を超えます。元のタイミングを重視する場合は「標準」を選んでください。</p>
@@ -108,6 +110,7 @@
 <span id="saved" role="status"></span></div>
 <section class="panel result-panel" id="result" hidden><div class="panel-heading"><span class="step-no" aria-hidden="true">03</span><h2>演奏用の楽譜</h2></div>
 <p id="summary"></p>
+<p id="fold-summary" hidden></p>
 <details id="ghost-review" hidden><summary id="ghost-count"></summary><p>音を戻しても、採譜はやり直しません。</p><div id="ghost-rows"></div></details>
 <p id="preview-status" role="status" aria-live="polite"></p>
 <div class="tools">
@@ -156,5 +159,5 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261219-feedback1"></script>
+<script defer id="app-script" src="./app.js?v=20261219-muse1"></script>
 </html>

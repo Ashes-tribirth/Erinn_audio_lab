@@ -1,8 +1,53 @@
+// Fit separated attacks to one shared straight grid. Each source onset
+// gets one common destination across all parts. If a passage is too dense
+// to fit within one subdivision of the source, retain the old safer fallback.
+function strictStraight(voices,step){
+ const incoming=new Map(), outgoing=new Map();
+ for(const {events} of voices){
+  let last=null;
+  for(const {start} of events){
+   if(!incoming.has(start)){incoming.set(start,new Set());outgoing.set(start,new Set());}
+   if(last!==null){
+    if(start<=last)return false;
+    incoming.get(start).add(last);outgoing.get(last).add(start);
+   }
+   last=start;
+  }
+ }
+ const starts=[...incoming.keys()].sort((a,b)=>a-b);
+ const latest=new Map(), chosen=new Map();
+ const nearest=t=>Math.round(t/step)*step;
+ for(let i=starts.length-1;i>=0;i--){
+  const t=starts[i];
+  let max=Math.floor((t+step)/step)*step;
+  for(const n of outgoing.get(t))max=Math.min(max,latest.get(n)-step);
+  latest.set(t,max);
+ }
+ for(const t of starts){
+  let min=Math.max(0,Math.ceil((t-step)/step)*step);
+  for(const n of incoming.get(t))min=Math.max(min,chosen.get(n)+step);
+  if(min>latest.get(t))return false;
+  chosen.set(t,Math.min(latest.get(t),Math.max(min,nearest(t))));
+ }
+ for(const {events} of voices){
+  for(let i=0;i<events.length;i++){
+   const n=events[i], next=events[i+1], sourceStart=n.start, sourceEnd=n.end;
+   const cap=next?chosen.get(next.start):Infinity;
+   n.start=chosen.get(sourceStart);
+   let end=chosen.get(sourceEnd)??nearest(sourceEnd);
+   if(next && next.start-sourceEnd<step)end=cap;
+   n.end=Math.min(cap,Math.max(n.start+step,end));
+  }
+ }
+ return true;
+}
+
 // Quantize only after voice allocation, preserving pitch and each attack.
 export function tidyRhythm(voices, mode, beatTicks=48) {
   const standard=mode==='standard';
   if(!standard && mode!=='beats' && mode!=='tidy')return;
   const bar=4*beatTicks, straight=beatTicks/4, triplet=beatTicks/6;
+  if(standard&&Number.isInteger(straight)&&straight>=6&&strictStraight(voices,straight))return;
   const tolerance=standard?straight/2:mode==='tidy'?6:4;
   const points=new Map();
   for(const {events} of voices)for(const {start,end} of events)for(const tick of [start,end]){

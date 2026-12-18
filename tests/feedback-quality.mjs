@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {tidyRhythm,joinWeakTails} from '../quantize.js';
 import {arrangeScore,parseMML} from '../arrange.js';
 import {suppressGhosts} from '../ghosts.js';
+import {editorPitchRange,foldPitch} from '../pitch-range.js';
 
 let voices=[{events:[{start:7,end:19},{start:23,end:34},{start:48,end:59}]}];
 tidyRhythm(voices,'standard');
@@ -26,15 +27,34 @@ assert.deepEqual(parseMML(result[0].mml).map(n=>[n.pitch,n.start]),[[60,0],[60,.
 
 const lower={...first,duration:.45,strength:.4,velocity:.8};
 const ghost={...tail,pitch:72,start:.011,duration:.055,velocity:.30,strength:.08};
-const ghostTwo={...ghost,pitch:79};
+const ghostTwo={...ghost,pitch:79,duration:.160};
+const transient={...ghost,pitch:65,onsetConfirmed:false};
 const shielded=[
- {...ghost,start:.08},{...ghost,duration:.060},{...ghost,strength:.45},
+ {...ghost,start:.30,onsetConfirmed:true},{...ghost,pitch:65,duration:.060},{...ghost,strength:.45},
  {...ghost,velocity:.58},{...ghost,track:'another source'},
- {...ghost,track:'lead:a.mp3'},{...ghost,pitch:67},{...ghost,strength:undefined}
+ {...ghost,track:'lead:a.mp3'},{...ghost,pitch:67,onsetConfirmed:true},{...ghost,strength:undefined}
 ];
-const raw=[lower,ghost,ghostTwo,...shielded];
+const raw=[lower,ghost,ghostTwo,transient,...shielded];
 assert.equal(suppressGhosts(raw).notes,raw);
-assert.deepEqual(suppressGhosts(raw,true),{notes:[lower,...shielded],removed:[ghost,ghostTwo]});
-assert.deepEqual(suppressGhosts(raw,true,new Set([ghost])),{notes:[lower,ghost,...shielded],removed:[ghostTwo]});
-assert.equal(raw.length,11);
+assert.deepEqual(suppressGhosts(raw,true),{notes:[lower,...shielded],removed:[ghost,ghostTwo,transient]});
+assert.deepEqual(suppressGhosts(raw,true,new Set([ghost])),{notes:[lower,ghost,...shielded],removed:[ghostTwo,transient]});
+assert.equal(raw.length,12);
 console.log('PASS 16th grid and protected attacks, weak continuations, reversible short overtone review');
+
+const ranges=[editorPitchRange('リュート'),editorPitchRange('バスドラム')];
+assert.equal(ranges[1],null);
+assert.deepEqual([0,12,27,28,101,102,127].map(p=>foldPitch(p,ranges[0])),[36,36,39,28,101,90,91]);
+const extremes=[{pitch:27,start:0,duration:.5,velocity:.8},{pitch:102,start:.5,duration:.5,velocity:.8}];
+const folded=arrangeScore(extremes,120,120,1,'normal',0,false,false,'standard',false,false,48,ranges)[0];
+assert.equal(folded.folded,2);assert.equal(folded.outOfRange,false);
+assert.deepEqual(parseMML(folded.mml).map(n=>[n.pitch,n.start,n.duration]),[[39,0,.5],[90,.5,.5]]);
+const kept=arrangeScore(extremes,120,120,1,'normal',0,false,false,'standard',false,false,48,[null])[0];
+assert.equal(kept.folded,0);assert.equal(kept.outOfRange,true);
+assert.deepEqual(parseMML(kept.mml).map(n=>n.pitch),[27,102]);
+const sync=[{events:[{start:2,end:8},{start:14,end:19}]},{events:[{start:14,end:27}]}];
+tidyRhythm(sync,'standard');
+assert.deepEqual(sync.map(v=>v.events.map(n=>[n.start,n.end])),[[[0,12],[12,24]],[[12,24]]]);
+const dense=[{events:Array.from({length:7},(_,i)=>({start:i*3,end:i*3+3}))}];
+tidyRhythm(dense,'standard');
+assert.ok(dense[0].events.every((n,i,a)=>n.end>n.start&&(!i||n.start>=a[i-1].end)));
+console.log('PASS fold boundaries and opt-out, true independent onset retention and straight-grid sync');

@@ -70,7 +70,7 @@ function allocate(notes,dt,count){
  return lanes;
 }
 
-function render(lanes,bpm,playBpm,dt,energy,dynamic){
+function render(lanes,bpm,playBpm,dt,energy,dynamic,pitchRanges){
  const env=dynamic?envelope(energy,dt):null;
  const poly=new Map();
  if(env){
@@ -92,7 +92,7 @@ function render(lanes,bpm,playBpm,dt,energy,dynamic){
   const lane=lanes[index];
   if(!lane?.length)return {index,mml:'',outOfRange:false};
   const seq=lane.map(n=>({pitch:n.pitch,start:n.s*dt,duration:(n.e-n.s)*dt}));
-  const voice={...arrangeScore(seq,bpm,playBpm,1)[0],index};
+  const voice={...arrangeScore(seq,bpm,playBpm,1,'normal',0,false,false,'faithful',false,false,undefined,pitchRanges?[pitchRanges[index]]:null)[0],index};
   if(!dynamic||voice.mml.length>2400)return voice;
   const levels=lane.map(n=>{
    const gain=env&&n.s<env.rms.length?
@@ -109,7 +109,7 @@ function render(lanes,bpm,playBpm,dt,energy,dynamic){
  });
 }
 
-export function compactScore(notes,bpm,playBpm,count,energy,dynamic=true,minMs=0){
+export function compactScore(notes,bpm,playBpm,count,energy,dynamic=true,minMs=0,pitchRanges=null){
  if(!Number.isInteger(count)||count<1||count>6)throw Error('使用パート数は1〜6で指定してください。');
  if(!Number.isFinite(bpm)||bpm<1||!Number.isFinite(playBpm)||playBpm<1)throw Error('テンポを確認してください。');
  const valid=notes.filter(n=>Number.isFinite(n.start)&&Number.isFinite(n.duration)&&n.duration>0&&Number.isFinite(n.pitch));
@@ -123,7 +123,7 @@ export function compactScore(notes,bpm,playBpm,count,energy,dynamic=true,minMs=0
    const first=lanes.findIndex(lane=>lane.length);
    if(first>0)[lanes[0],lanes[first]]=[lanes[first],lanes[0]];
   }
-  const score=render(lanes,bpm,playBpm,dt,energy,dynamic);
+  const score=render(lanes,bpm,playBpm,dt,energy,dynamic,pitchRanges);
   const excess=score.reduce((sum,v)=>sum+Math.max(0,v.mml.length-2400),0);
   if(!excess)return score;
   if(excess<bestExcess){best=score;bestExcess=excess}
