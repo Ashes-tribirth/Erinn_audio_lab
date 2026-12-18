@@ -400,6 +400,67 @@ try{
   await editPage.locator('#forget').click();
   console.log('PASS reversible note editing, output, mute and autosave restore');
  }finally{await editPage.close()}
+ // Hold the old decoder so the handoff cannot begin decoding the same
+ // source twice. Dettato is the only stub; standard AI runs the real pipeline.
+ const switchPage=await context.newPage();
+ switchPage.on('pageerror',e=>errors.push(e.message));
+ await switchPage.addInitScript(()=>{
+  const originalDecode=OfflineAudioContext.prototype.decodeAudioData;
+  const OriginalWorker=Worker;
+  const probe=window.__dettatoTest={active:0,max:0,starts:[],stops:0,transcribes:0,holdPrepare:false,release:null};
+  OfflineAudioContext.prototype.decodeAudioData=async function(...args){
+   probe.active++;probe.max=Math.max(probe.max,probe.active);probe.starts.push(this.sampleRate);
+   try{
+    if(this.sampleRate===16000)await new Promise(resolve=>{probe.release=resolve});
+    return await originalDecode.apply(this,args);
+   }finally{probe.active--}
+  };
+  window.Worker=class {
+   constructor(url,opts){if(!String(url).includes('dettato/'))return new OriginalWorker(url,opts)}
+   postMessage(message){
+    if(message.type==='prepare'&&!probe.holdPrepare)queueMicrotask(()=>this.onmessage?.({data:{ready:true}}));
+    if(message.type==='transcribe')probe.transcribes++;
+   }
+   terminate(){
+    probe.stops++;
+    queueMicrotask(()=>this.onmessage?.({data:{stage:'OLD_STAGE_MUST_NOT_APPEAR'}}));
+   }
+  };
+ });
+ try{
+  await switchPage.goto(url);
+  await switchPage.locator('summary').first().click();
+  await switchPage.selectOption('#method','dettato');
+  await switchPage.selectOption('#parts','1');
+  await switchPage.locator('#tempo').fill('90');
+  await switchPage.setInputFiles('#files',{name:'same-source.wav',mimeType:'audio/wav',buffer:chord()});
+  await switchPage.getByText('same-source.wav',{exact:true}).waitFor({state:'visible'});
+  await switchPage.locator('#rebuild').click();
+  await switchPage.locator('#status').filter({hasText:'音声を開いています'}).waitFor({state:'visible'});
+  await switchPage.getByRole('button',{name:'標準AIに切り替える',exact:true}).click();
+  assert(await switchPage.locator('#files').isDisabled());
+  assert.equal(await switchPage.locator('#method').inputValue(),'dettato');
+  assert.match(await switchPage.locator('#status').innerText(),/切り替えています/);
+  assert.deepEqual(await switchPage.evaluate(()=>window.__dettatoTest.starts),[16000]);
+  await switchPage.evaluate(()=>window.__dettatoTest.release());
+  await switchPage.locator('#result').waitFor({state:'visible',timeout:30000});
+  assert.equal(await switchPage.locator('#method').inputValue(),'ai');
+  assert.equal(await switchPage.locator('#tempo').inputValue(),'90');
+  assert.equal(await switchPage.locator('#voices textarea').count(),1);
+  assert.match(await switchPage.locator('#voices textarea').first().inputValue(),/^T90/);
+  const once=await switchPage.evaluate(()=>{const {starts,max,stops,transcribes}=window.__dettatoTest;return {starts,max,stops,transcribes,marker:sessionStorage.getItem('erinn:analysis')}});
+  assert.deepEqual(once,{starts:[16000,22050],max:1,stops:1,transcribes:0,marker:null});
+  await switchPage.selectOption('#method','dettato');
+  await switchPage.evaluate(()=>{window.__dettatoTest.holdPrepare=true});
+  await switchPage.locator('#rebuild').click();
+  await switchPage.getByRole('button',{name:'精密採譜を中止',exact:true}).click();
+  await switchPage.locator('#status').filter({hasText:'精密採譜を中止しました'}).waitFor({state:'visible'});
+  assert(await switchPage.locator('#files').isEnabled());
+  assert(await switchPage.locator('#switch-ai').isHidden());
+  assert.equal(await switchPage.locator('#method').inputValue(),'dettato');
+  assert.deepEqual(await switchPage.evaluate(()=>window.__dettatoTest.starts),[16000,22050]);
+  console.log('PASS live dettato switch waits for old decode, ignores stale worker and keeps settings');
+ }finally{await switchPage.close()}
  assert.deepEqual(errors,[]);
 }finally{
  server.kill();

@@ -314,57 +314,117 @@ function setConverting(active){
  for(const id of conversionControls)el(id).disabled=active;
  if(!active)updateModeHint();
 }
+let converting=false;
 async function convert(){
+ if(converting)return;
  if(hasEdits())throw Error('音符を編集した楽譜が表示されています。設定を反映し直すには「音符の編集」で編集を元に戻してください。');
  if(!files.length)throw Error('先に音源を選んでください。');
- el('switch-spectral').hidden=el('switch-ai').hidden=true;stop();
- const key=el('method').value+el('sense').value;
- if(notes.length&&sourceKey===key){setConverting(true);try{await renderConversion()}finally{setConverting(false)}return}
- const pending=[];let midiTempo,activeClient,energy=null;el('progress').hidden=false;el('progress').value=0;el('result').hidden=true;
- setConverting(true);
+ converting=true;setConverting(true);
  try{
- for(let i=0;i<files.length;i++){const f=files[i];let analysisStarted,downloadStarted;
- const report=v=>{if(!Number.isFinite(v))return;analysisStarted??=performance.now();el('progress').value=v;const eta=remainingText(v,1,(performance.now()-analysisStarted)/1000);status(v===0&&el('method').value==='ai'?f.name+' のAIモデルを準備中…':f.name+' を採譜中　'+Math.round(v*100)+'%（'+eta+'）')};
- if(!/\.midi?$/i.test(f.name)&&el('method').value==='dettato'){
-  try{sessionStorage.setItem(marker,'dettato')}catch{}
-  status('AIモデルを準備中…');
-  activeClient=createDettatoClient(result=>{if(result.download){const {loaded,total}=result.download;downloadStarted??=performance.now();if(total>0)el('progress').value=Math.min(1,loaded/total);else el('progress').removeAttribute('value');status('AIモデルを読み込み中　'+(total>0?Math.round(loaded/total*100)+'%（'+remainingText(loaded,total,(performance.now()-downloadStarted)/1000)+'）':'残り時間を計算できません'))}else if(result.stage){if(result.stage==='音の解析を開始します…')analysisStarted=performance.now();el('progress').removeAttribute('value');status(result.stage)}else if(Number.isFinite(result.progress))report(result.progress)});
-  const cancel=el('cancel-ai');
-  cancel.hidden=false;
-  cancel.onclick=()=>{activeClient?.close();cancel.hidden=true};
-  await activeClient.prepare();
- }
- status(f.name+' を読み込み中…');let data;try{data=await f.arrayBuffer()}catch{throw Error(f.name+' を読み込めません。ファイルが端末に保存されているか確認し、選び直してください。')}
- if(/\.midi?$/i.test(f.name)){let m;try{m=new Midi(data)}catch{throw Error('MIDIを読み込めません。標準MIDI形式で保存し直してください。')}midiTempo??=m.header.tempos[0]?.bpm;
- m.tracks.forEach((tr,j)=>{if(tr.channel!==9)for(const n of tr.notes)pending.push({pitch:n.midi,start:n.time,duration:n.duration,velocity:n.velocity,track:i+':'+j+':'+(tr.name||'')})});continue}
- status(f.name+' の音声を開いています…');
- const sampleRate=el('method').value==='dettato'?16000:22050;
- const mono = await decodeMono(data, sampleRate, f.name);
- data = null;
- // Keep 100 short energy measurements per second, never the decoded song.
- const bins=energyBins(mono,sampleRate);
- if(!energy)energy=bins;
- else{
-  if(energy.length<bins.length){const old=energy;energy=bins;for(let k=0;k<old.length;k++)energy[k]+=old[k]}
-  else for(let k=0;k<bins.length;k++)energy[k]+=bins[k];
- }
-
- status(f.name+' を採譜中…');
- let found;
- if(el('method').value==='dettato'){
-  found=await activeClient.transcribe(mono);activeClient.close();activeClient=null;el('cancel-ai').hidden=true;
- }else found=await analyzeSamples(mono,+el('sense').value/100,report,el('method').value);
- const track=files.length>1?stemTrack(f.name):f.name;
- for(const n of found)pending.push({...n,track});
- }if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');notes=pending;sourceKey=key;envelope=energy;pulse=midiTempo?null:undefined;sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));await renderConversion();
- }catch(error){
-  if(files.some(f=>!/[.]midi?$/i.test(f.name))){
-   el('switch-ai').hidden=el('method').value!=='dettato';
-   el('switch-spectral').hidden=el('method').value==='spectral';
+  const list=files.slice(),sensitivity=Number(el('sense').value);
+  if(await convertAttempt(el('method').value,sensitivity,list)){
+   el('method').value='ai';
+   status('同じ音源で標準AIを開始します…');
+   await convertAttempt('ai',sensitivity,list);
   }
+ }finally{converting=false;setConverting(false)}
+}
+async function convertAttempt(method,sensitivity,list){
+ const spectralButton=el('switch-spectral'),fallbackButton=el('switch-ai');
+ const cancelButton=el('cancel-ai'),switchButton=el('switch-running-ai');
+ spectralButton.hidden=fallbackButton.hidden=true;stop();
+ const key=method+':'+sensitivity;
+ if(notes.length&&sourceKey===key){await renderConversion();return false}
+ const pending=[];let midiTempo,activeClient,energy=null,intent=null,acceptProgress=true;
+ const hasAudio=list.some(f=>!/[.]midi?$/i.test(f.name));
+ const closeClient=()=>{const client=activeClient;activeClient=null;client?.close()};
+ const check=()=>{if(intent)throw Error('採譜を中断しました。')};
+ const interrupt=mode=>{
+  if(intent)return;
+  intent=mode;
+  cancelButton.hidden=switchButton.hidden=true;
+  status(mode==='switch'?'精密採譜の処理を止めて、標準AIに切り替えています…':'精密採譜の処理を止めています…');
+  closeClient();
+ };
+ cancelButton.onclick=()=>interrupt('stop');switchButton.onclick=()=>interrupt('switch');
+ cancelButton.hidden=switchButton.hidden=method!=='dettato'||!hasAudio;
+ el('progress').hidden=false;el('progress').value=0;el('result').hidden=true;
+ try{
+  for(let i=0;i<list.length;i++){
+   const f=list[i],isMidi=/[.]midi?$/i.test(f.name);
+   let analysisStarted,downloadStarted;
+   const report=v=>{
+    if(intent||!acceptProgress||!Number.isFinite(v))return;
+    analysisStarted??=performance.now();
+    el('progress').value=v;
+    const eta=remainingText(v,1,(performance.now()-analysisStarted)/1000);
+    status(v===0&&method==='ai'?f.name+' のAIモデルを準備中…':f.name+' を採譜中　'+Math.round(v*100)+'%（'+eta+'）');
+   };
+   if(!isMidi&&method==='dettato'){
+    try{sessionStorage.setItem(marker,'dettato')}catch{}
+    status('AIモデルを準備中…');
+    activeClient=createDettatoClient(result=>{
+     if(intent||!acceptProgress)return;
+     if(result.download){
+      const {loaded,total}=result.download;
+      downloadStarted??=performance.now();
+      if(total>0)el('progress').value=Math.min(1,loaded/total);else el('progress').removeAttribute('value');
+      status('AIモデルを読み込み中　'+(total>0?Math.round(loaded/total*100)+'%（'+remainingText(loaded,total,(performance.now()-downloadStarted)/1000)+'）':'残り時間を計算できません'));
+     }else if(result.stage){
+      if(result.stage==='音の解析を開始します…')analysisStarted=performance.now();
+      el('progress').removeAttribute('value');status(result.stage);
+     }else if(Number.isFinite(result.progress))report(result.progress);
+    });
+    await activeClient.prepare();check();
+   }
+   status(f.name+' を読み込み中…');
+   let data;
+   try{data=await f.arrayBuffer()}catch{throw Error(f.name+' を読み込めません。ファイルが端末に保存されているか確認し、選び直してください。')}
+   check();
+   if(isMidi){
+    let m;
+    try{m=new Midi(data)}catch{throw Error('MIDIを読み込めません。標準MIDI形式で保存し直してください。')}
+    midiTempo??=m.header.tempos[0]?.bpm;
+    m.tracks.forEach((tr,j)=>{if(tr.channel!==9)for(const n of tr.notes)pending.push({pitch:n.midi,start:n.time,duration:n.duration,velocity:n.velocity,track:i+':'+j+':'+(tr.name||'')})});
+    continue;
+   }
+   status(f.name+' の音声を開いています…');
+   const sampleRate=method==='dettato'?16000:22050;
+   // The browser cannot cancel decoding. Let it finish before retrying the
+   // same file, so a switch never creates two decoded audio buffers at once.
+   const mono=await decodeMono(data,sampleRate,f.name);
+   data=null;check();
+   const bins=energyBins(mono,sampleRate);
+   if(!energy)energy=bins;
+   else if(energy.length<bins.length){const old=energy;energy=bins;for(let k=0;k<old.length;k++)energy[k]+=old[k]}
+   else for(let k=0;k<bins.length;k++)energy[k]+=bins[k];
+   status(f.name+' を採譜中…');
+   const found=method==='dettato'?await activeClient.transcribe(mono):await analyzeSamples(mono,sensitivity/100,report,method);
+   check();closeClient();
+   const track=list.length>1?stemTrack(f.name):f.name;
+   for(const n of found)pending.push({...n,track});
+  }
+  cancelButton.hidden=switchButton.hidden=true;
+  if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');
+  notes=pending;sourceKey=key;envelope=energy;pulse=midiTempo?null:undefined;
+  sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));
+  await renderConversion();
+  return false;
+ }catch(error){
+  if(intent){
+   pending.length=0;energy=null;
+   if(intent==='stop')status('精密採譜を中止しました。音源はこのまま使えます。');
+   return intent==='switch';
+  }
+  if(hasAudio){fallbackButton.hidden=method!=='dettato';spectralButton.hidden=method==='spectral'}
   throw error;
- }finally{try{sessionStorage.removeItem(marker)}catch{}
- el('cancel-ai').hidden=true;activeClient?.close();el('progress').hidden=true;setConverting(false)}
+ }finally{
+  acceptProgress=false;
+  try{sessionStorage.removeItem(marker)}catch{}
+  cancelButton.hidden=switchButton.hidden=true;
+  cancelButton.onclick=switchButton.onclick=null;
+  closeClient();el('progress').hidden=true;
+ }
 }
 async function choose(list){
  scoreRevision++;stop();

@@ -64,7 +64,8 @@
 <div role="status" aria-live="polite" id="status">アプリを準備しています…</div>
 <button hidden id="retry-app" type="button">アプリを再読み込み</button>
 <progress hidden id="progress" max="1"></progress>
-<button hidden id="cancel-ai">精密採譜を中止</button>
+<button hidden id="cancel-ai" type="button">精密採譜を中止</button>
+<button hidden id="switch-running-ai" type="button">標準AIに切り替える</button>
 <button hidden id="switch-spectral">AIなしで採譜し直す</button>
 <button hidden id="switch-ai">標準AIで採譜し直す</button>
 </section>
@@ -120,5 +121,5 @@
 <p>全パートのMML保存では、表示中の各パートを順番にカンマで区切り、1つの .mml ファイルにまとめます。ゲーム内には各欄から個別にコピーしてください。</p>
 <div id="voices"></div></section></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261218-melody1"></script>
+<script defer id="app-script" src="./app.js?v=20261218-switch1"></script>
 </html>
