@@ -8,7 +8,7 @@ import {saveDraft, readDraft, clearDraft} from './draft.js';
 import {stemTrack} from './roles.js';
 import {Midi} from '@tonejs/midi';
 import {analyzeSamples} from './engine.js';
-import {splitScore,arrangeScore,rebalanceScore,estimateBpm,parseMML,editVoice} from './arrange.js';
+import {splitScore,arrangeScore,rebalanceScore,estimateBpm,parseMML,editVoice,moveVoiceNote} from './arrange.js';
 import {remainingText} from './progress-time.js';
 import {createDettatoClient} from './dettato/client.js';
 window.analyzeSamples=analyzeSamples;
@@ -213,13 +213,14 @@ function render(){
  appliedMode=mode;arrangementBpm=inferred;playBpm=playback;appliedParts=count;appliedSourceTempo=override;
  clearPages();clearNoteEdits();voices=nextScore;renderVoices();
 }
-const editor=el('note-editor'), editPart=el('edit-part'), editRows=el('edit-rows');
-const editsByPart=new Map();
+const editor=el('note-editor'), editPart=el('edit-part'), editRows=el('edit-rows'), movePart=el('edit-move-part');
+const editsByPart=new Map(), originalsBeforeMove=new Map();
 let editPage=0;
 const editPageSize=16;
 const pitchLabel=n=>['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][n%12]+(Math.floor(n/12)-1);
-const hasEdits=()=>[...editsByPart.values()].some(p=>p.changes.size);
-function clearNoteEdits(){editsByPart.clear();editPage=0;editor.open=false;editPart.replaceChildren()}
+const hasPitchEdits=()=>[...editsByPart.values()].some(p=>p.changes.size);
+const hasEdits=()=>originalsBeforeMove.size>0||hasPitchEdits();
+function clearNoteEdits(){editsByPart.clear();originalsBeforeMove.clear();editPage=0;editor.open=false;editPart.replaceChildren();movePart.replaceChildren()}
 function noteSource(index){
  if(!editsByPart.has(index)){
   const voice=voices[index], reference=voice.reference??voice.mml;
@@ -239,6 +240,12 @@ function renderNoteEditor(){
  }
  editPart.value=String(Math.min(current,appliedParts-1));
  const index=Number(editPart.value), part=noteSource(index);
+ const dest=movePart.value;
+ movePart.replaceChildren(new Option('選んでください',''));
+ for(let i=0;i<appliedParts;i++)if(i!==index)movePart.add(new Option(i?'和音'+i:'メロディ',String(i)));
+ if([...movePart.options].some(option=>option.value===dest))movePart.value=dest;
+ el('edit-move-label').hidden=appliedParts<2;
+ movePart.disabled=hasPitchEdits();
  const totalPages=Math.max(1,Math.ceil(part.notes.length/editPageSize));
  editPage=Math.min(editPage,totalPages-1);
  const start=editPage*editPageSize;
@@ -260,11 +267,35 @@ function renderNoteEditor(){
    button('半音下げる','down',changed-1,changed<=12);
    button('半音上げる','up',changed+1,changed>=127);
    button('消す','remove',null);
+   if(appliedParts>1&&!hasPitchEdits()){
+    const move=action('移す',()=>applyNoteMove(index,i));
+    move.setAttribute('aria-label',(i+1)+'音目を移す');move.dataset.editKey=i+'-move';row.append(move);
+   }
   }
   if(part.changes.has(i))button('元に戻す','restore',n.pitch);
   list.push(row);
  }
  editRows.replaceChildren(...list);
+}
+function applyNoteMove(from,id){
+ if(converting||hasPitchEdits()||pages.length||originalScore||priorArrangement)return;
+ if(!movePart.value)throw Error('先に音符の移動先を選んでください。');
+ const to=Number(movePart.value),left=voices[from],right=voices[to];
+ if(!left||!right||from===to||to>=appliedParts)return;
+ const a=voiceKey(0,from),b=voiceKey(0,to),volume=voiceVolumes.get(a)??12;
+ if((voiceInstruments.get(a)??defaultInstrument)!==(voiceInstruments.get(b)??defaultInstrument)||volume!==(voiceVolumes.get(b)??12))throw Error('同じ試聴楽器と音量のパートにだけ移せます。');
+ const result=moveVoiceNote(left.reference??left.mml,right.reference??right.mml,Math.round(playBpm),id);
+ const scaled=result.map(v=>scaleVolume(v.mml,volume));
+ if(scaled.some(mml=>mml.length>2400))throw Error('移動後に2,400文字を超えるため、変更しませんでした。');
+ stop();scoreRevision++;
+ for(const [position,index,original] of [[0,from,left],[1,to,right]]){
+  if(!originalsBeforeMove.has(index))originalsBeforeMove.set(index,{...original});
+  editsByPart.delete(index);
+  voices[index]={...original,reference:result[position].mml,mml:scaled[position],outOfRange:result[position].outOfRange};
+ }
+ renderVoices();
+ (editRows.querySelector('[data-edit-key="'+id+'-move"]')??movePart).focus({preventScroll:true});
+ status((to?'和音'+to:'メロディ')+'に音符を1つ移しました。');
 }
 function applyNoteEdit(index,id,pitch,key){
  if(pages.length||originalScore||priorArrangement)return;
@@ -296,6 +327,8 @@ el('edit-reset').onclick=()=>{
   const v=voices[index];
   voices[index]={...v,reference:part.reference,mml:part.reference,outOfRange:part.notes.some(n=>n.pitch<28||n.pitch>101)};
  }
+ for(const [index,voice] of originalsBeforeMove)voices[index]=voice;
+ originalsBeforeMove.clear();
  editsByPart.clear();
  renderVoices();
  status('この楽譜での音符編集をすべて元に戻しました。');
@@ -618,3 +651,4 @@ if(readDraft())restore.hidden=forget.hidden=false;
 
 const bootstrap=window.__erinnBootstrap;
 if(bootstrap){bootstrap.ready=true;el('retry-app').hidden=true;const pending=bootstrap.files;bootstrap.files=null;if(pending&&pending.length)choose(pending).catch(e=>status(e.message));else status(interrupted?'前回の精密採譜が中断されました。標準AIに切り替えました。音源を選び直してください。':'音源を選んでください。')}
+
