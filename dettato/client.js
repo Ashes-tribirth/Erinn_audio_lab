@@ -1,6 +1,6 @@
 // Prepare the model before decoding the song to reduce peak memory use.
 export function createDettatoClient(update,WorkerClass=Worker){
- const worker=new WorkerClass('./dettato/js/worker.js?v=20261219-ios-ranges1',{type:'module'});
+ const worker=new WorkerClass('./dettato/js/worker.js?v=20261219-ios-infer1',{type:'module'});
  let pending=null,closed=false,timer;
  function settle(error,value){
   if(!pending)return;
