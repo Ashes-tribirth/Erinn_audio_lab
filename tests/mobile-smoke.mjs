@@ -510,6 +510,52 @@ try{
   assert.deepEqual(parseMML(await exported.inputValue()).map(n=>n.pitch),[27,102]);
   assert.match(await rangePage.innerText('#fold-summary'),/0音/);
  }finally{await rangePage.close()}
+ const splitRestore=await context.newPage();
+ try {
+  const key='erinn-audio-lab:score:v1';
+  const original='T120V12O4L4'+'CD'.repeat(1450);
+  const fixture={voices:Array.from({length:6},(_,index)=>({index,mml:index===0?original:''})),parts:3,bpm:120,instruments:Array(6).fill('ピアノ'),volumes:Array(6).fill(12)};
+  await splitRestore.goto(url);
+  await splitRestore.evaluate(({key,fixture})=>{
+   localStorage.setItem(key,JSON.stringify(fixture));
+   localStorage.setItem('erinn:auto','1');
+  },{key,fixture});
+  await splitRestore.reload();
+  await splitRestore.locator('#restore').click();
+  const select=splitRestore.locator('#score-page');
+  const lead=splitRestore.getByLabel('メロディのMML',{exact:true});
+  assert(await select.isHidden());
+  assert.equal(await lead.inputValue(),original);
+  await splitRestore.locator('#trim-score').click();
+  await select.waitFor({state:'visible'});
+  const labels=await select.locator('option').allTextContents();
+  assert.equal(labels.length,2);
+  assert((await lead.inputValue()).length<=2400);
+  await select.selectOption('1');
+  const second=await lead.inputValue();
+  assert(second.length<=2400);
+  await splitRestore.reload();
+  await splitRestore.locator('#restore').click();
+  await select.waitFor({state:'visible'});
+  assert.deepEqual(await select.locator('option').allTextContents(),labels);
+  assert.equal(await select.inputValue(),'0');
+  await select.selectOption('1');
+  assert.equal(await lead.inputValue(),second);
+  const save=splitRestore.waitForEvent('download');
+  await splitRestore.getByRole('button',{name:'MML保存',exact:true}).first().click();
+  const download=await save;
+  assert(download.suggestedFilename().endsWith('-part2.mml'));
+  assert.equal(await readFile(await download.path(),'utf8'),second);
+  const stored=await splitRestore.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+  assert.equal(stored.voices[0].mml,original);
+  assert.equal(stored.split,true);
+  await splitRestore.locator('#undo-score').click();
+  await splitRestore.reload();
+  await splitRestore.locator('#restore').click();
+  assert(await select.isHidden());
+  assert.equal(await lead.inputValue(),original);
+  console.log('PASS split preference restores all pages and original, exact page download, and undo stays unsplit');
+ } finally {await splitRestore.close()}
  const unavailable=await context.newPage();
  try{
   await unavailable.addInitScript(()=>{
