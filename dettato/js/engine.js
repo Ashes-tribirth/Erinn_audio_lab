@@ -3,32 +3,37 @@ import {measureStrength} from './strength.js';
 import {loadHCQT,SR,HOP} from './hcqt.js?v=20261216-mobile1';
 import {notesFromMaps} from './decode.js';
 import {fillAudioWindow} from './windows.js';
-import {downloadModel} from './download.js?v=20261217-player3';
+import {downloadModel,downloadModelInRanges} from './download.js?v=20261219-ios-ranges1';
 // 50% overlap reduces repeated inference; evaluated against 75% on paired
 // synthetic ensemble and vocal examples. This remains an experimental mode.
 const W=SR*8, STEP=W/2, PAD=W/2, FW=400, KEYS=88;
 const HEADS=['onset','frame','offset','onset2','frame2','offset2'];
 let loaded;
-async function setup(report,download){
+async function setup(report,download,preferRanges){
  const root=new URL('../',import.meta.url);
  let ort,front,session;
+ let model;
+ report('AIモデルを読み込み中…');
+ // Pinned model's decoded byte size, verified with its SHA-256 at build time.
+ try{
+  const url=new URL('model/model-gru.onnx',root).href;
+  const size=64136640;
+  if(preferRanges)model=await downloadModelInRanges(url,download,fetch,size);
+  model??=await downloadModel(url,download,fetch,size);
+ }catch(error){throw new Error('AIモデルを読み込めませんでした。通信状態を確認してください。',{cause:error})}
  report('採譜プログラムを準備中…');
  try{ort=await import('../vendor/ort-1.23/ort.wasm.min.mjs');}catch(error){throw new Error('採譜プログラムを読み込めませんでした。通信状態を確認してください。',{cause:error})}
  ort.env.wasm.wasmPaths=new URL('../vendor/ort-1.23/',import.meta.url).href;
  ort.env.wasm.numThreads=globalThis.crossOriginIsolated?Math.min(4,navigator.hardwareConcurrency||1):1;
- report('採譜に必要なデータを読み込み中…');
- try{front=await loadHCQT(new URL('model',root).href);}catch(error){throw new Error('採譜データを読み込めませんでした。通信状態を確認してください。',{cause:error})}
- let model;
- report('AIモデルを読み込み中…');
- // Pinned model's decoded byte size, verified with its SHA-256 at build time.
- try{model=await downloadModel(new URL('model/model-gru.onnx',root).href,download,fetch,64136640);}catch(error){throw new Error('AIモデルを読み込めませんでした。通信状態を確認してください。',{cause:error})}
  report('AIモデルを準備中…残り時間は計算できません。');
  try{session=await ort.InferenceSession.create(model,{executionProviders:['wasm'],graphOptimizationLevel:'all'});}catch(error){throw new Error('AIモデルを準備できませんでした。端末の空きメモリを確認してください。',{cause:error})}
  model=null;
+ report('採譜に必要なデータを読み込み中…');
+ try{front=await loadHCQT(new URL('model',root).href);}catch(error){await session.release().catch(()=>{});throw new Error('採譜データを読み込めませんでした。通信状態を確認してください。',{cause:error})}
  return {ort,front,session};
 }
-export async function prepare(report=()=>{},download=()=>{}){
- if(!loaded)loaded=setup(report,download).catch(e=>{loaded=null;throw e});
+export async function prepare(report=()=>{},download=()=>{},preferRanges=false){
+ if(!loaded)loaded=setup(report,download,preferRanges).catch(e=>{loaded=null;throw e});
  return loaded;
 }
 export async function transcribe(samples,progress=()=>{},report=()=>{},download=()=>{}){
