@@ -390,7 +390,7 @@ try{
   await editPage.locator('#result').waitFor({state:'visible'});
   const field=editPage.getByLabel('メロディのMML',{exact:true});
   const original=await field.inputValue(), originalNotes=parseMML(original);
-  await editPage.locator('#note-editor summary').click();
+  await editPage.locator('#note-editor > summary').click();
   await editPage.getByRole('button',{name:'1音目 半音上げる',exact:true}).click();
   const up=parseMML(await field.inputValue());
   assert.deepEqual(up,originalNotes.map((n,i)=>({...n,pitch:n.pitch+(i===0?1:0)})));
