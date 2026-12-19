@@ -194,7 +194,8 @@ function render(){
  const rhythm=el('rhythm').value;
  const pitchRanges=el('fold-range').checked?Array.from({length:count},(_,i)=>editorPitchRange(voiceInstruments.get(voiceKey(0,i))??defaultInstrument)):null;
  const filtered=suppressGhosts(notes,canSuppressGhosts()&&el('suppress-ghosts').checked,restoredGhosts);
- const arrange=(base,perform,gridBeatTicks)=>arrangeScore(filtered.notes,base,perform,count,mode,minMs,dynamic,el('method').value==='spectral',rhythm,audioOnly,canPreferLead()&&el('keep-lead').checked,gridBeatTicks,pitchRanges);
+ const stemSettings=audioOnly&&files.length>1?Array.from({length:count},(_,i)=>({instrument:voiceInstruments.get(voiceKey(0,i))??defaultInstrument,volume:voiceVolumes.get(voiceKey(0,i))??12})):null;
+ const arrange=(base,perform,gridBeatTicks)=>arrangeScore(filtered.notes,base,perform,count,mode,minMs,dynamic,el('method').value==='spectral',rhythm,audioOnly,canPreferLead()&&el('keep-lead').checked,gridBeatTicks,pitchRanges,stemSettings);
  let nextScore=mode==='compact'
    ?compactScore(filtered.notes,bpm,Math.round(tempo),count,envelope,dynamic,minMs,pitchRanges)
    :arrange(bpm,Math.round(tryTempoCorrection?bpm:tempo));
