@@ -501,7 +501,7 @@ try{
   assert.deepEqual(parseMML(await exported.inputValue()).map(n=>n.pitch),[39,90]);
   assert.match(await rangePage.innerText('#fold-summary'),/2音/);
   assert(await rangePage.locator('#suppress-ghosts').isDisabled());
-  await rangePage.locator('.settings-panel details summary').click();
+  await rangePage.getByText('詳しい演奏・採譜の設定',{exact:true}).click();
   await rangePage.uncheck('#fold-range');await rangePage.click('#rebuild');
   assert.deepEqual(parseMML(await exported.inputValue()).map(n=>n.pitch),[27,102]);
   assert(await rangePage.locator('#fold-summary').isHidden());
