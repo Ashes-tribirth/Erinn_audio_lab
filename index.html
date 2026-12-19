@@ -151,7 +151,7 @@
 <span id="edit-info" role="status"></span>
 </div>
 <div id="edit-rows"></div>
-<details id="pitch-band">
+<div id="note-band-host"><details id="pitch-band">
 <summary>音域を指定してメロディ欄へ</summary>
 <p>主旋律の音域が分かっているときに使います。指定範囲の音をまとめて選びます。どの音が主旋律かを自動で判断する機能ではありません。すべて同じ試聴楽器と音量の楽譜で使えます。</p>
 <div class="tools">
@@ -160,11 +160,13 @@
 <button type="button" id="band-check">候補を確認</button>
 <button type="button" id="band-play" disabled>候補のメロディを試聴</button>
 <button type="button" id="band-apply" disabled>楽譜に反映</button>
+<button type="button" id="band-undo" hidden>音域の変更を取り消す</button>
 </div>
 <p id="band-info" role="status"></p>
-</details>
+</details></div>
 <p><button type="button" id="edit-reset" disabled>音符の編集をすべて元に戻す</button></p>
 </details>
+<div id="split-band-host" hidden></div>
 <textarea hidden readonly aria-label="全パートのMML" id="copy-field"></textarea>
 <div class="transport">
 <button disabled id="pause">一時停止</button>
@@ -179,6 +181,6 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261219-band1"></script>
+<script defer id="app-script" src="./app.js?v=20261219-band-pages1"></script>
 </html>
 
