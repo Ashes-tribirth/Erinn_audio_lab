@@ -142,8 +142,9 @@
 <p id="edit-unavailable" hidden>音符を編集するには、楽譜を元の全曲・編曲に戻してください。</p>
 <details id="note-editor">
 <summary>音符の編集</summary>
-<p>半音ずつ上下したり、不要な音を消したりできます。編集は試聴・コピー・保存に反映されます。個別の変更を戻せるのはこの画面を開いている間です。</p>
+<p>半音ずつ上下したり、不要な音を消したりできます。別パートへ移すときは、先に移動先を選んで対象の音の「移す」を押してください。移せるのは同じ試聴楽器・音量で、音が重ならないパートです。編集は試聴・コピー・保存に反映されます。この画面を開いている間は変更を元に戻せます。</p>
 <label>編集するパート<select id="edit-part"></select></label>
+<label id="edit-move-label" hidden>音符の移動先<select id="edit-move-part"></select></label>
 <div class="edit-nav">
 <button type="button" id="edit-prev">前の音符</button>
 <button type="button" id="edit-next">次の音符</button>
@@ -166,5 +167,6 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261219-melody-role1"></script>
+<script defer id="app-script" src="./app.js?v=20261219-note-move1"></script>
 </html>
+
