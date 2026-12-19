@@ -671,3 +671,33 @@ export function moveVoiceNote(source,destination,bpm,index){
  return [editVoice(source,bpm,new Map([[index,null]])),editVoice(destination,bpm,new Map(),[note],notes.length===1?tail:0)];
 }
 
+
+// Rearrange a user-selected band only if all musical events are preserved.
+const eps=1e-8, end=n=>n.start+n.duration;
+const sort=(a,b)=>a.start-b.start||a.pitch-b.pitch||a.duration-b.duration||a.velocity-b.velocity;
+const tail=m=>m?parseMML(m+'O4C1').at(-1).start:0;
+const close=(a,b)=>Math.abs(a-b)<eps;
+export function pitchBandDraft(mmls,{bpm,min,max,limit=2400}){
+  if(!Array.isArray(mmls)||mmls.length<2||mmls.length>6||!Number.isInteger(bpm)||bpm<32||bpm>255||!Number.isInteger(min)||!Number.isInteger(max)||min<28||max>101||max<min)return {reason:'invalid'};
+  if(mmls.some(m=>typeof m!=='string'||(m&&(!m.startsWith('T'+bpm+'V')||(m.match(/T\d+/g)||[]).length!==1))))return {reason:'tempo'};
+  const all=mmls.flatMap((m,lane)=>parseMML(m).map(n=>({...n,lane}))).sort(sort);
+  if(all.some(n=>n.pitch<28||n.pitch>101))return {reason:'range'};
+  const melody=all.filter(n=>n.pitch>=min&&n.pitch<=max);
+  if(!melody.length)return {reason:'empty'};
+  if(melody.some((n,i)=>i>0&&end(melody[i-1])>n.start+eps))return {reason:'ambiguous'};
+  if(melody.length===all.filter(n=>n.lane===0).length&&melody.every(n=>n.lane===0))return {reason:'already'};
+  const parts=mmls.map(()=>[]);parts[0]=melody;
+  for(const n of all)if(n.pitch<min||n.pitch>max){
+    const free=i=>!parts[i].length||end(parts[i].at(-1))<=n.start+eps;
+    const dst=n.lane>0&&free(n.lane)?n.lane:parts.findIndex((_,i)=>i>0&&free(i));
+    if(dst<0)return {reason:'parts'};
+    parts[dst].push(n);
+  }
+  const duration=Math.max(0,...mmls.map(tail));let outputs;
+  try{outputs=parts.map(ns=>ns.length?editVoice('',bpm,new Map(),ns,duration).mml:'');}
+  catch{return {reason:'encode'}}
+  if(outputs.some(s=>s.length>limit))return {reason:'overflow'};
+  const actual=outputs.flatMap(parseMML).sort(sort);
+  if(!close(Math.max(...outputs.map(tail)),duration)||all.length!==actual.length||actual.some((n,i)=>n.pitch!==all[i].pitch||!close(n.start,all[i].start)||!close(n.duration,all[i].duration)||!close(n.velocity,all[i].velocity)))return {reason:'roundtrip'};
+  return {mmls:outputs, lead:melody.length};
+}
