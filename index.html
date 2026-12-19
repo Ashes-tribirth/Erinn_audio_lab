@@ -63,6 +63,10 @@
 <details><summary>詳しい演奏・採譜の設定</summary>
 <div class="grid">
 <label id="source-tempo-row" hidden>音符を並べる基準（採譜テンポ・BPM）<input id="source-tempo" type="number" min="32" max="255" step="1" placeholder="自動" aria-describedby="source-tempo-hint"><small id="source-tempo-hint">通常は空欄。元の曲の拍と合わないときだけ、曲のBPM（1分あたりの拍数）を入れて、拾った音を拍に合わせて並べ直します。</small></label>
+<details id="tempo-help" hidden><summary>テンポが合わないとき</summary>
+<p>音の位置が拍に合わないときは採譜テンポを、楽譜の再生が速い・遅いだけなら演奏テンポを変えます。</p>
+<p>下の数字は比較用です。曲の正しいテンポを示すものではありません。押すと採譜テンポ欄に入ります。「設定を反映」を押すまでは楽譜は変わりません。</p>
+<div id="tempo-trials"></div></details>
 <label>拾った音の強弱を残すか<select id="dynamics">
 <option value="on">強弱を残す（文字数に応じて簡略化）</option>
 <option value="off">音量をそろえる</option></select></label>
@@ -162,5 +166,5 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261219-tempo1"></script>
+<script defer id="app-script" src="./app.js?v=20261219-tempo2"></script>
 </html>
