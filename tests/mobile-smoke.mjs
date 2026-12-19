@@ -596,7 +596,7 @@ try{
    };
   });
   await apply.click();await select.selectOption('0');
-  await bandLong.waitForFunction(()=>!document.querySelector('#band-check').disabled);
+  await bandLong.locator('#band-check:enabled').waitFor({state:'visible'});
   assert.deepEqual(await fields(),beforeFirst);
   await select.selectOption('1');await check.click();await apply.click();
   await bandLong.getByText('音域をメロディ欄へ移して2枚に分割しました。',{exact:true}).waitFor();
