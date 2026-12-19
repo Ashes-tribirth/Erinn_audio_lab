@@ -98,6 +98,7 @@
 <p>試聴楽器は選ぶとすぐ変わります。それ以外の変更は「設定を反映」を押してください。</p>
 <p id="compact-hint" hidden>全曲優先は音の位置と長さを拍に合わせ、弱い音や重なる音を減らします。曲によっては上限を超えます。元のタイミングを重視する場合は「標準」を選んでください。</p>
 </details>
+<p id="dettato-device-notice" hidden>iPhone・iPadでは中断することがあるため、精密採譜 dettato の提供を一時停止しています。この端末では標準AI（Basic Pitch）または軽量方式を使えます。</p>
 <div class="convert-action"><button id="rebuild" type="button" disabled>変換する</button></div>
 <div role="status" aria-live="polite" id="status">アプリを準備しています…</div>
 <button hidden id="retry-app" type="button">アプリを再読み込み</button>
@@ -181,6 +182,6 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261219-ios-infer1"></script>
+<script defer id="app-script" src="./app.js?v=20261219-ios-guard1"></script>
 </html>
 
