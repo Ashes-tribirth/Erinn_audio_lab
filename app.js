@@ -131,7 +131,7 @@ el('back-arrangement').onclick=()=>{
  el('parts').value=String(appliedParts);
  updateModeHint();renderVoices();
 };
-function clearPages(){originalScore=null;pages=[];priorArrangement=null}
+function clearPages(){originalScore=null;pages=[];priorArrangement=null;lastPromotion=null}
 function fileSuffix(){return pages.length?'-part'+(el('score-page').selectedIndex+1):''}
 function showPage(){
  const i=el('score-page').selectedIndex;
@@ -337,6 +337,32 @@ function renderGhostReview(){
  }
  appendRows(0);
 }
+// Allow changing the role labels without rewriting the contents of any part.
+let lastPromotion = null;
+function swapScoreParts(score, first, second) {
+  return score.map((v,index) => index===first ? {...score[second],index} : index===second ? {...score[first],index} : v);
+}
+function changeMelodyRole(index, undo=false) {
+  if(converting || !voices[index] || index===0) return;
+  if(hasEdits()){status('音符の編集を元に戻してから、メロディ欄を入れ替えてください。');return;}
+  stop();scoreRevision++;clearNoteEdits();
+  priorArrangement=null;
+  if(pages.length){
+    originalScore=swapScoreParts(originalScore,0,index);
+    pages=pages.map(page=>({...page,voices:swapScoreParts(page.voices,0,index)}));
+  }else{
+    voices=swapScoreParts(voices,0,index);
+    if(originalScore) originalScore=swapScoreParts(originalScore,0,index);
+  }
+  const a=voiceKey(0,0), b=voiceKey(0,index);
+  const i1=voiceInstruments.get(a)??defaultInstrument,i2=voiceInstruments.get(b)??defaultInstrument;
+  const v1=voiceVolumes.get(a)??12,v2=voiceVolumes.get(b)??12;
+  voiceVolumes.set(a,v2); voiceVolumes.set(b,v1);
+  changeVoice(a,i2); changeVoice(b,i1);
+  lastPromotion=undo?null:index;
+  if(pages.length)showPage();else renderVoices();
+  status(undo?'メロディ欄の入れ替えを戻しました。':'全ページで和音'+index+'とメロディを入れ替えました。音・試聴楽器・音量は各パートのままです。');
+}
 function renderVoices(persistChanges=true){
  el('voices').replaceChildren();
  renderGhostReview();
@@ -368,6 +394,12 @@ function renderVoices(persistChanges=true){
   volume.onchange=persist;
   const volumeField=field('音量（次の試聴から反映）',volume);volumeField.append(value);refreshCount();
   box.append(heading,field('試聴楽器',instrument),volumeField,ta,copy,action('試聴',()=>play(parseMML(voice.mml).map(n=>({...n,voiceKey:key})))),action('MML保存',()=>save(voice.mml,'text/plain','erinn-'+label+fileSuffix()+'.mml')),overflow);
+  if(voice.index>0 && voice.mml) {
+    const promote=action('メロディ欄と入れ替え',()=>changeMelodyRole(voice.index));
+    promote.setAttribute('aria-label','和音'+voice.index+'をメロディ欄と入れ替え');
+    box.append(promote);
+  }
+  if(voice.index===0&&lastPromotion)box.append(action('メロディ欄の入れ替えを戻す',()=>changeMelodyRole(lastPromotion,true)));
   if(voice.outOfRange)box.append(dom('p','ゲーム内の音域から外れる音が含まれます。MMLは元の音程を保持しますが、ゲーム内では別の高さで鳴る場合があります。')); 
   el('voices').append(box);
  }
