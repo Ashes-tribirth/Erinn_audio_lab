@@ -514,7 +514,8 @@ try{
  try {
   const key='erinn-audio-lab:score:v1';
   const original='T120V12O4L4'+'CD'.repeat(1450);
-  const fixture={voices:Array.from({length:6},(_,index)=>({index,mml:index===0?original:''})),parts:3,bpm:120,instruments:Array(6).fill('ピアノ'),volumes:Array(6).fill(12)};
+  const harmony='T120V8O4L4'+'EF'.repeat(1450);
+  const fixture={voices:Array.from({length:6},(_,index)=>({index,mml:[original,harmony][index]??'',...(index===1?{reference:harmony.replace('V8','V12')}:{})})),parts:3,bpm:120,instruments:['ピアノ','フルート','ピアノ','ピアノ','ピアノ','ピアノ'],volumes:[12,8,12,12,12,12]};
   await splitRestore.goto(url);
   await splitRestore.evaluate(({key,fixture})=>{
    localStorage.setItem(key,JSON.stringify(fixture));
@@ -546,6 +547,16 @@ try{
   const download=await save;
   assert(download.suggestedFilename().endsWith('-part2.mml'));
   assert.equal(await readFile(await download.path(),'utf8'),second);
+  const harmonyField=splitRestore.getByLabel('和音1のMML',{exact:true});
+  const secondHarmony=await harmonyField.inputValue();
+  await splitRestore.getByRole('button',{name:'和音1をメロディ欄と入れ替え',exact:true}).click();
+  assert.equal(await lead.inputValue(),secondHarmony);
+  assert.equal(await harmonyField.inputValue(),second);
+  assert.equal(await splitRestore.getByLabel('メロディの試聴楽器',{exact:true}).inputValue(),'フルート');
+  assert.equal(await splitRestore.getByLabel('メロディの音量',{exact:true}).inputValue(),'8');
+  await splitRestore.getByRole('button',{name:'メロディ欄の入れ替えを戻す',exact:true}).click();
+  assert.equal(await lead.inputValue(),second);
+  assert.equal(await harmonyField.inputValue(),secondHarmony);
   const stored=await splitRestore.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
   assert.equal(stored.voices[0].mml,original);
   assert.equal(stored.split,true);
