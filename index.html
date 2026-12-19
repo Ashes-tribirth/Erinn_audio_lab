@@ -61,6 +61,7 @@
 </div>
 <details><summary>詳しい演奏・採譜の設定</summary>
 <div class="grid">
+<label id="source-tempo-row" hidden>採譜テンポ（BPM）<input id="source-tempo" type="number" min="32" max="255" step="1" placeholder="自動" aria-describedby="source-tempo-hint"><small id="source-tempo-hint">自動推定が合わないときに指定。元音源から拾った音を、このテンポで並べ直します。</small></label>
 <label>音の強弱<select id="dynamics">
 <option value="on">強弱を反映（文字数に応じて簡略化）</option>
 <option value="off">均一（従来どおり）</option></select></label>
@@ -88,7 +89,7 @@
 <label class="check-setting"><input id="fold-range" type="checkbox" checked>ゲームの楽譜試聴範囲（E1〜F7）に収める</label>
 <p>範囲外の音だけ、音名を変えずにオクターブを移します。実演時の楽器別音域は未確認です。バスドラムには適用しません。楽器を変えた後は「設定を反映」で書き出しに反映できます。</p>
 <p>変換後も設定を変更できます。試聴楽器は選ぶとすぐに反映され、その他は「設定を反映」を押すと変わります。すっきりは3パート以上で有効です。</p>
-<p>演奏テンポは推定テンポを基準に速さを変えます。標準の拍補正では16分音符を基準に、短い隙間をつなぎます。原音のタイミングを優先する場合は「原音のまま」、三連符を残したい曲は「三連符も推定」を選んでください。</p>
+<p>演奏テンポは出来上がった楽譜を鳴らす速さだけを変えます。音符の並び直しには「採譜テンポ」を使います。標準の拍補正では16分音符を基準に、短い隙間をつなぎます。原音のタイミングを優先する場合は「原音のまま」、三連符を残したい曲は「三連符も推定」を選んでください。</p>
 <p id="compact-hint" hidden>全曲優先は音の位置と長さを拍に合わせ、弱い音や重なる音を減らします。曲によっては上限を超えます。元のタイミングを重視する場合は「標準」を選んでください。</p>
 </details>
 <div class="convert-action"><button id="rebuild" type="button" disabled>変換する</button></div>
@@ -159,5 +160,5 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261219-muse3"></script>
+<script defer id="app-script" src="./app.js?v=20261219-tempo1"></script>
 </html>

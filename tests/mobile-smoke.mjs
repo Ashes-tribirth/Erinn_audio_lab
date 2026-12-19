@@ -88,6 +88,8 @@ try{
   await page.locator('#original').getByText(name,{exact:true}).waitFor({state:'visible'});
   assert.equal(await page.locator('#source-selection').innerText(),name);
   assert.equal(await page.locator('#tempo').inputValue(),'');
+  assert.equal(await page.locator('#source-tempo').inputValue(),'');
+  assert.equal(await page.locator('#source-tempo-row').isHidden(),/\.midi?$/i.test(name));
   assert(await page.locator('#result').isHidden());
   assert(await page.locator('#progress').isHidden());
   assert.equal(await page.locator('#rebuild').innerText(),'変換する');
@@ -118,6 +120,23 @@ try{
   console.log('PASS full MML download',expected.length);
  }
  await checkDownload(parts);
+ const sourceControl=page.locator('#source-tempo');
+ await sourceControl.evaluate(e=>{e.closest('details').open=true});
+ await page.locator('#tempo').fill('93');
+ await page.locator('#rebuild').click();
+ const playbackOnly=await page.locator('#voices textarea').evaluateAll(nodes=>nodes.map(n=>n.value));
+ assert.deepEqual(playbackOnly,parts.map(s=>s.replace(/^T\d+/,'T93')));
+ await page.locator('#tempo').fill('');
+ await sourceControl.fill('93');
+ await page.locator('#rebuild').click();
+ const requantized=await page.locator('#voices textarea').evaluateAll(nodes=>nodes.map(n=>n.value));
+ assert(requantized.some((s,i)=>s!==playbackOnly[i]));
+ assert.match(await page.locator('#summary').innerText(),/採譜（手入力） 93 BPM ／ 演奏 93 BPM/);
+ assert(requantized.flatMap(s=>parseMML(s)).some(n=>n.pitch===69&&Math.abs(n.duration-2)<.13));
+ await sourceControl.fill('');
+ await page.locator('#rebuild').click();
+ assert.deepEqual(await page.locator('#voices textarea').evaluateAll(nodes=>nodes.map(n=>n.value)),parts);
+ console.log('PASS source BPM requantizes an audio upload; playback BPM alone changes speed');
  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
  await page.locator('#copy-all').tap();
  await page.waitForFunction(async expected=>await navigator.clipboard.readText()===expected,'MML@'+parts.join(',')+';');
