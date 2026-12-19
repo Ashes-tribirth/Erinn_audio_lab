@@ -84,14 +84,16 @@ let sourceBpm = 120, playBpm = 120, sourceKey = '';
 function voiceKey(player,index){return player+':'+index}
 let scoreRevision=0, appliedParts=3;
 const marker='erinn:analysis',dettatoPhaseKey='erinn:dettato-phase';
-const dettatoPhases={boot:'採譜準備',receive:'モデル受信',runtime:'採譜プログラム準備',session:'モデル初期化',frontend:'採譜データの準備',audio:'音声読み込み',infer:'音の解析'};
+const dettatoPhases={boot:'採譜準備',receive:'モデル受信',runtime:'採譜プログラム準備',session:'モデル初期化',frontend:'採譜データの準備',audio:'音声読み込み',infer:'音の解析',buffers:'解析用メモリの準備',features:'音声の特徴を計算',predict:'AI推論',collect:'推定結果の読み取り',assemble:'採譜結果の組み立て'};
 const boundedModelTransfers=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let interrupted=false,interruptedPhase='';
 function phase(name){try{sessionStorage.setItem(dettatoPhaseKey,name)}catch{}}
 try{
  interrupted=sessionStorage.getItem(marker)==='dettato';
  const previous=sessionStorage.getItem(dettatoPhaseKey)??'',match=/^receive:(\d{1,3})$/.exec(previous);
- if(interrupted)interruptedPhase=match&&Number(match[1])<=100?'モデル受信 '+Number(match[1])+'%':(Object.prototype.hasOwnProperty.call(dettatoPhases,previous)?dettatoPhases[previous]:'');
+ const step=/^(features|predict|collect|assemble):(\d{1,7})\/(\d{1,7})$/.exec(previous);
+ if(interrupted&&step&&Number(step[2])<=Number(step[3]))interruptedPhase=dettatoPhases[step[1]]+'（完了 '+Number(step[2])+'/'+Number(step[3])+' 区間）';
+ else if(interrupted)interruptedPhase=match&&Number(match[1])<=100?'モデル受信 '+Number(match[1])+'%':(Object.prototype.hasOwnProperty.call(dettatoPhases,previous)?dettatoPhases[previous]:'');
  sessionStorage.removeItem(marker);sessionStorage.removeItem(dettatoPhaseKey);
 }catch{}
 if(interrupted)el('method').value='ai';
@@ -615,6 +617,12 @@ async function convertAttempt(method,sensitivity,list){
       if(result.stage.startsWith('AIモデルを準備'))phase('session');
       if(result.stage.startsWith('採譜に必要なデータ'))phase('frontend');
       if(result.stage==='音の解析を開始します…'){phase('infer');analysisStarted=performance.now();}
+      const stage=result.phase;
+      if(stage?.step==='buffers')phase('buffers');
+      else if(/^(features|predict|collect|assemble)$/.test(stage?.step??'')&&
+       Number.isInteger(stage.done)&&Number.isInteger(stage.total)&&stage.done>=0&&stage.done<=stage.total&&stage.total<=9999999){
+       phase(stage.step+':'+stage.done+'/'+stage.total);
+      }
       el('progress').removeAttribute('value');status(result.stage);
      }else if(Number.isFinite(result.progress))report(result.progress);
     });
