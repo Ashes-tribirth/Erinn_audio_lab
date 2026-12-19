@@ -337,7 +337,7 @@ function renderGhostReview(){
  }
  appendRows(0);
 }
-function renderVoices(){
+function renderVoices(persistChanges=true){
  el('voices').replaceChildren();
  renderGhostReview();
  el('fold-summary').hidden=foldedCount===null;
@@ -372,7 +372,7 @@ function renderVoices(){
   el('voices').append(box);
  }
  syncInstrumentSelector();
- el('result').hidden=false;updateRebalanceVisibility();renderNoteEditor();persist();
+ el('result').hidden=false;updateRebalanceVisibility();renderNoteEditor();if(persistChanges)persist();
  status(tooLong?'2,400文字を超えているパートがあります。':rangeProblem?'楽譜ができました。一部の音はゲーム内で高さが変わる場合があります。':'楽譜ができました。');
 }
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
@@ -542,7 +542,7 @@ const forget = el('forget');
 function persist(){
  if (!auto.checked || !voices.length || el('result').hidden) return;
  const ok = saveDraft({
-  voices: pages.length?originalScore.map(v=>({...v,mml:scaleVolume(v.reference??v.mml,voiceVolumes.get(voiceKey(0,v.index))??12)})):voices, parts: appliedParts, bpm: Math.round(playBpm),
+  voices: pages.length?originalScore.map(v=>({...v,mml:scaleVolume(v.reference??v.mml,voiceVolumes.get(voiceKey(0,v.index))??12)})):voices, parts: appliedParts, bpm: Math.round(playBpm), split:pages.length>0,
   instruments: voices.map(v=>voiceInstruments.get(voiceKey(0,v.index)) ?? defaultInstrument),
   volumes: voices.map(v=>voiceVolumes.get(voiceKey(0,v.index)) ?? 12)
  });
@@ -560,7 +560,7 @@ forget.onclick=()=>{
  forget.hidden=restore.hidden=true;
  saved.textContent='保存データを削除しました。';
 };
-restore.onclick=()=>{
+restore.onclick=async()=>{
  const draft=readDraft();
  if(!draft || !draft.instruments.every(name=>previewInstruments.includes(name))){
   saved.textContent='楽譜を復元できませんでした。';return;
@@ -578,7 +578,8 @@ restore.onclick=()=>{
   voiceInstruments.set(voiceKey(0,index),draft.instruments[index]);
   voiceVolumes.set(voiceKey(0,index),draft.volumes[index]);
  });
- restore.hidden=true;renderVoices();
+ restore.hidden=true;renderVoices(!draft.split);
+ if(draft.split)await splitForGame(true);
 };
 try{auto.checked=localStorage.getItem('erinn:auto')==='1'}catch{}
 if(readDraft())restore.hidden=forget.hidden=false;
