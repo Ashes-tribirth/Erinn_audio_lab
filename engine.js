@@ -14,13 +14,23 @@ async function loadModel() {
   const directory = new URL("./model/", location.href).href;
   const runtime = await import('./pitch-runtime.js');
   tf = runtime.tf;
-  runtime.setWasmPaths(directory);
+  // The deployed policy allows same-origin workers, not the blob
+  // workers TensorFlow uses when it picks its threaded WASM factory.
+  // Configure before backend initialization and preserve the other backends.
+  let backends = ["webgl", "cpu"];
+  try {
+    tf.env().set("WASM_HAS_MULTITHREAD_SUPPORT", false);
+    runtime.setWasmPaths(directory);
+    backends = ["wasm", ...backends];
+  } catch { /* If the flag or setup is unavailable, don't enter threaded WASM. */ }
   // Safari and devices without compatible WASM kernels can use WebGL or JS.
-  for (const backend of ["wasm", "webgl", "cpu"]) {
+  let selected = false;
+  for (const backend of backends) {
     try {
-      if (await tf.setBackend(backend)) break;
+      if (await tf.setBackend(backend)) { selected = true; break; }
     } catch { /* Try the next locally bundled backend. */ }
   }
+  if (!selected) throw new Error("No compatible local transcription backend");
   await tf.ready();
   return tf.loadGraphModel(directory + "model.json");
 }
