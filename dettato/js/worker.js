@@ -1,8 +1,8 @@
-import {prepare,transcribe} from './engine.js?v=20261219-ios-ranges1';
+import {prepare,transcribe} from './engine.js?v=20261219-ios-infer1';
 self.onmessage=async event=>{
  try{
   let lastProgress=-Infinity;
-  const stage=value=>self.postMessage({stage:value});
+  const stage=(value,phase)=>self.postMessage(phase?{stage:value,phase}:{stage:value});
   const download=(loaded,total)=>{
    const now=performance.now();
    if(loaded===0||loaded===total||now-lastProgress>=120){lastProgress=now;self.postMessage({download:{loaded,total}});}

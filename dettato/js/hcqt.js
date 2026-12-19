@@ -94,15 +94,19 @@ export class HCQT {
 
   /** One window of audio (Float32Array, length a multiple of HOP) ->
    *  Float32Array (nChannels, T, nBins) with T = len / HOP. */
-  compute(x) {
+  compute(x, reuse) {
     const T = Math.floor(x.length / HOP);
     const F = this.nBins, C = this.nChannels;
-    const out = new Float32Array(C * T * F);
+    const size = C * T * F;
+    const out = reuse?.length === size ? reuse : new Float32Array(size);
 
-    // long-window power spectra: (this.nBinsFb rows x T frames), built frame by frame
+    // Each frame is complete before the next FFT. Keep one row of rounded
+    // log-power rather than all 800 frames, and reuse the FFT power array.
     const nb = this.nBinsFb;
-    const lf = new Float32Array(nb * T);
+    const lf = new Float32Array(nb);
     const half = this.nFft / 2;
+    const pow = new Float32Array(half + 1);
+    const empty = Math.log(this.logEps);
     const pad = half;
     const { fft, re, im, win } = this;
     for (let t = 0; t < T; t++) {
@@ -113,29 +117,18 @@ export class HCQT {
         im[k] = 0;
       }
       fft(re, im);
-      const pow = new Float32Array(half + 1);
       for (let k = 0; k <= half; k++) pow[k] = re[k] * re[k] + im[k] * im[k];
       // lf[:, t] = log(fb @ pow + eps)
       const { start, idx, val } = this.fb;
       for (let r = 0; r < nb; r++) {
         let acc = 0;
         for (let k = start[r]; k < start[r + 1]; k++) acc += val[k] * pow[idx[k]];
-        lf[r * T + t] = Math.log(acc + this.logEps);
+        lf[r] = Math.log(acc + this.logEps);
       }
-    }
-
-    // harmonic channels: channel c, frame t, bin f = lf[(shifts[c] - lo + f) * T + t]
-    for (let c = 0; c < this.shifts.length; c++) {
-      const a = this.shifts[c] - this.lo;
-      const base = c * T * F;
-      for (let f = 0; f < F; f++) {
-        const src = (a + f) * T;
-        if (a + F <= nb) {
-          for (let t = 0; t < T; t++) out[base + t * F + f] = lf[src + t];
-        } else {                                       // never hit with these constants, kept for parity
-          for (let t = 0; t < T; t++)
-            out[base + t * F + f] = (a + f) < nb ? lf[src + t] : Math.log(this.logEps);
-        }
+      for (let c = 0; c < this.shifts.length; c++) {
+        const a = this.shifts[c] - this.lo;
+        const base = (c * T + t) * F;
+        for (let f = 0; f < F; f++) out[base + f] = a + f < nb ? lf[a + f] : empty;
       }
     }
 
@@ -146,6 +139,7 @@ export class HCQT {
       const { fft, re, im, win } = ex;
       const halfx = ex.nfft / 2;
       const padx = halfx;
+      const pow = new Float32Array(halfx + 1);
       const { start, idx, val } = ex.fb;
       for (let t = 0; t < T; t++) {
         const off = t * HOP - padx;
@@ -155,7 +149,6 @@ export class HCQT {
           im[k] = 0;
         }
         fft(re, im);
-        const pow = new Float32Array(halfx + 1);
         for (let k = 0; k <= halfx; k++) pow[k] = re[k] * re[k] + im[k] * im[k];
         for (let r = 0; r < F; r++) {
           let acc = 0;
