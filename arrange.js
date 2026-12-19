@@ -633,11 +633,13 @@ export function splitScore(score,bpm,limit=2400){
 // Apply note-level edits to a generated, single-tempo voice. Untouched
 // attacks retain their exact pitch, time, length and level. A sentinel
 // retains leading/trailing silence; it is never part of the returned score.
-export function editVoice(reference,bpm,edits){
- if(!edits.size)return {mml:reference,outOfRange:parseMML(reference).some(n=>n.pitch<28||n.pitch>101)};
+export function editVoice(reference,bpm,edits,inserts=[],minTail=0){
+ if(!edits.size&&!inserts.length)return {mml:reference,outOfRange:parseMML(reference).some(n=>n.pitch<28||n.pitch>101)};
+ if(!reference&&inserts.length)reference='T'+bpm+'V12';
  if(!Number.isInteger(bpm)||bpm<32||bpm>255||!reference.startsWith('T'+bpm+'V')||
     (reference.match(/T\d+/g)||[]).length!==1)throw Error('この楽譜のテンポは音符編集に対応していません。');
- const withEnd=parseMML(reference+'O4C1'),tail=withEnd.pop().start;
+ const withEnd=parseMML(reference+'O4C1');
+ let tail=Math.max(minTail,withEnd.pop().start);
  for(const index of edits.keys())if(!Number.isInteger(index)||index<0||index>=withEnd.length)throw Error('音符が見つかりません。');
  const expected=withEnd.flatMap((n,i)=>{
   const pitch=edits.has(i)?edits.get(i):n.pitch;
@@ -645,6 +647,12 @@ export function editVoice(reference,bpm,edits){
   if(!Number.isInteger(pitch)||pitch<12||pitch>127)throw Error('音程をこれ以上変更できません。');
   return [{...n,pitch}];
  });
+ for(const n of inserts){
+  if(!Number.isInteger(n.pitch)||n.pitch<28||n.pitch>101)throw Error('移動先の音域に収まりません。');
+  expected.push(n);tail=Math.max(tail,n.start+n.duration);
+ }
+ expected.sort((a,b)=>a.start-b.start);
+ if(expected.some((n,i)=>i>0&&expected[i-1].start+expected[i-1].duration>n.start+1e-8))throw Error('移動先の音と重なります。');
  if(!expected.length)return {mml:'',outOfRange:false};
  const ticks=t=>Math.round(t*bpm*Q/60);
  const events=expected.map(n=>({pitch:n.pitch,start:ticks(n.start),end:ticks(n.start+n.duration)}));
@@ -656,3 +664,10 @@ export function editVoice(reference,bpm,edits){
  }))throw Error('元のタイミングと音量を保てないため、編集を適用しませんでした。');
  return {mml,outOfRange:expected.some(n=>n.pitch<28||n.pitch>101)};
 }
+
+export function moveVoiceNote(source,destination,bpm,index){
+ const notes=parseMML(source+'O4C1'),tail=notes.pop().start,note=notes[index];
+ if(!Number.isInteger(index)||!note)throw Error('音符が見つかりません。');
+ return [editVoice(source,bpm,new Map([[index,null]])),editVoice(destination,bpm,new Map(),[note],notes.length===1?tail:0)];
+}
+
