@@ -20,3 +20,9 @@ export function stemTrack(name) {
     token => '%' + token.codePointAt(0).toString(16) + ':' + token.slice(1));
   return role + ':' + id;
 }
+
+// A single audio upload has no explicit stem role. Its title is not evidence that notes form the
+// isolated lead or bass. Named stems still get distinct roles when uploaded together.
+export function audioTrack(filename,fileCount) {
+  return fileCount>1 ? stemTrack(filename) : 'mix';
+}

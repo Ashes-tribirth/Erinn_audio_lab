@@ -5,7 +5,7 @@ import {compactScore} from './compact.js';
 import {energyBins,estimatePulse} from './pulse.js';
 import {scaleVolume} from './dynamics.js';
 import {saveDraft, readDraft, clearDraft} from './draft.js';
-import {stemTrack} from './roles.js';
+import {audioTrack} from './roles.js';
 import {Midi} from '@tonejs/midi';
 import {analyzeSamples} from './engine.js';
 import {splitScore,arrangeScore,rebalanceScore,estimateBpm,parseMML,editVoice,moveVoiceNote,pitchBandDraft,bandPagesMatch} from './arrange.js';
@@ -632,7 +632,7 @@ async function convertAttempt(method,sensitivity,list){
    status(f.name+' を採譜中…');
    const found=method==='dettato'?await activeClient.transcribe(mono):await analyzeSamples(mono,sensitivity/100,report,method);
    check();closeClient();
-   const track=list.length>1?stemTrack(f.name):f.name;
+   const track=audioTrack(f.name,list.length);
    for(const n of found)pending.push({...n,track});
   }
   cancelButton.hidden=switchButton.hidden=true;
