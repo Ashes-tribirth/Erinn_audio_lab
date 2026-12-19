@@ -57,6 +57,8 @@ function updateModeHint(){
  const sourceUnavailable=compact||!files.length||files.some(f=>/\.midi?$/i.test(f.name));
  el('source-tempo-row').hidden=sourceUnavailable;
  el('source-tempo').disabled=sourceUnavailable;
+ const help=el('tempo-help');help.hidden=sourceUnavailable||!notes.length||!voices.length;
+ if(help.hidden)help.open=false;else if(help.open)refreshTempoTrials();
  el('compact-hint').hidden=!compact;el('rhythm').disabled=compact;
  el('keep-lead').disabled=!canPreferLead();
  el('suppress-ghosts').disabled=!canSuppressGhosts();
@@ -64,6 +66,20 @@ function updateModeHint(){
 el('density').onchange=updateModeHint;
 el('method').onchange=updateModeHint;
 updateModeHint();
+function refreshTempoTrials(){
+ const base=Math.round(arrangementBpm), block=el('tempo-trials');
+ block.replaceChildren();
+ const fill=value=>{
+  const field=el('source-tempo');if(field.disabled||el('rebuild').disabled)return;
+  field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();
+ };
+ for(const [label,bpm] of [['約半分',Math.round(base/2)],['倍',base*2],['自動に戻す',null]]){
+  if(bpm!==null&&(!Number.isInteger(bpm)||bpm<32||bpm>255))continue;
+  const b=document.createElement('button');b.type='button';b.textContent=bpm===null?label:label+' '+bpm+' BPM';
+  b.onclick=()=>fill(bpm===null?'':String(bpm));block.append(b);
+ }
+}
+el('tempo-help').addEventListener('toggle',()=>{if(el('tempo-help').open&&!el('tempo-help').hidden)refreshTempoTrials()});
 let sourceBpm = 120, playBpm = 120, sourceKey = '';
 function voiceKey(player,index){return player+':'+index}
 let scoreRevision=0, appliedParts=3;
