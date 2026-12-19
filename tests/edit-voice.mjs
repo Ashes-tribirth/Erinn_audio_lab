@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {editVoice,parseMML,moveVoiceNote,pitchBandDraft} from '../arrange.js';
+import {editVoice,parseMML,moveVoiceNote,pitchBandDraft,bandPagesMatch,splitScore} from '../arrange.js';
 const source='T120V12L8O5CC&C.R16V6DR2';
 const original=parseMML(source);
 const pitches=events=>events.map(n=>n.pitch);
@@ -61,3 +61,18 @@ assert.equal(pitchBandDraft(['T120V12O4C4','T120V12O4D4'],{bpm:120,min:76,max:84
 assert.equal(pitchBandDraft(['T120V12O5C4R4G4','T120V12O4R4C4G4'],{bpm:120,min:60,max:60}).reason,'parts');
 assert.equal(pitchBandDraft(['T120V12O5C4','T120V12O4C4'],{bpm:120,min:60,max:60,limit:5}).reason,'overflow');
 console.log('PASS explicit pitch band, ambiguous and unavailable capacity abstain, lengths preserved');
+const longBandInput=['T120V12O6C1'+'&C1'.repeat(624),'T120V9O4'+'D'.repeat(2500),'T120V10O3G4'];
+const lb=pitchBandDraft(longBandInput,{bpm:120,min:62,max:62,limit:Infinity});
+assert.ok(lb.mmls);
+const arranged=lb.mmls.map((reference,index)=>({index,reference,mml:reference}));
+assert.deepEqual(longBandInput.flatMap(notes).sort(byPitch),lb.mmls.flatMap(notes).sort(byPitch));
+const pages=splitScore(arranged,120);
+assert.equal(pages.length,2);
+assert.ok(bandPagesMatch(arranged,pages,120,120000));
+assert.equal(pages[0].cuts,1);
+assert.equal(bandPagesMatch(arranged,pages,120,119999),false);
+assert.equal(bandPagesMatch(arranged,[{...pages[0],cuts:0},pages[1]],120,120000),false);
+assert.equal(bandPagesMatch(arranged,[pages[0],{...pages[1],start:pages[1].start+1}],120,120000),false);
+const bad=structuredClone(pages);bad[0].voices[0].reference=bad[0].voices[0].reference.replace('D','E');
+assert.equal(bandPagesMatch(arranged,bad,120,120000),false);
+console.log('PASS canonical band re-split with exact clipping, 2400 cap, and sustained cut rejection');

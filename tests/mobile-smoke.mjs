@@ -567,6 +567,55 @@ try{
   assert.equal(await lead.inputValue(),original);
   console.log('PASS split preference restores all pages and original, exact page download, and undo stays unsplit');
  } finally {await splitRestore.close()}
+ const bandLong=await context.newPage();
+ bandLong.on('pageerror',e=>errors.push(e.message));
+ try{
+  await bandLong.goto(url);
+  const key='erinn-audio-lab:score:v1';
+  const voices=['T120V12O6C1'+'&C1'.repeat(624),'T120V9O4'+'D'.repeat(2500),'T120V10O3G4','','',''].map((mml,index)=>({index,mml,reference:mml}));
+  await bandLong.evaluate(({key,voices})=>{
+   localStorage.setItem('erinn:auto','1');
+   localStorage.setItem(key,JSON.stringify({voices,bpm:120,parts:3,split:true,instruments:Array(6).fill('ピアノ'),volumes:Array(6).fill(12)}));
+  },{key,voices});
+  await bandLong.reload();
+  const select=bandLong.locator('#score-page');
+  await bandLong.locator('#restore').click();await select.waitFor({state:'visible'});
+  const fields=()=>bandLong.locator('#voices textarea').evaluateAll(xs=>xs.map(x=>x.value));
+  const beforeFirst=await fields();
+  await select.selectOption('1');const beforeSecond=await fields();
+  await bandLong.locator('#pitch-band > summary').click();
+  await bandLong.locator('#band-min').selectOption('62');await bandLong.locator('#band-max').selectOption('62');
+  const check=bandLong.locator('#band-check'),apply=bandLong.locator('#band-apply');
+  await check.click();assert.deepEqual(await fields(),beforeSecond);
+  // Changing the page while the worker is pending must not overwrite it later.
+  await bandLong.evaluate(()=>{
+   const send=Worker.prototype.postMessage;let delay=true;
+   Worker.prototype.postMessage=function(message){
+    if(delay&&message.split){delay=false;setTimeout(()=>send.call(this,message),500);return;}
+    return send.call(this,message);
+   };
+  });
+  await apply.click();await select.selectOption('0');
+  await bandLong.waitForFunction(()=>!document.querySelector('#band-check').disabled);
+  assert.deepEqual(await fields(),beforeFirst);
+  await select.selectOption('1');await check.click();await apply.click();
+  await bandLong.getByText('音域をメロディ欄へ移して2枚に分割しました。',{exact:true}).waitFor();
+  assert.equal(await select.inputValue(),'0');const afterFirst=await fields();
+  assert.ok(afterFirst.every(m=>m.length<=2400));
+  await select.selectOption('1');const afterSecond=await fields();
+  assert.ok(afterSecond.every(m=>m.length<=2400));
+  const melody=[...parseMML(afterFirst[0]),...parseMML(afterSecond[0])];
+  assert.equal(melody.length,2500);assert.ok(melody.every(n=>n.pitch===62));
+  await bandLong.locator('#band-undo').click();
+  assert.equal(await select.inputValue(),'1');assert.deepEqual(await fields(),beforeSecond);
+  await check.click();await apply.click();
+  await bandLong.getByText('音域をメロディ欄へ移して2枚に分割しました。',{exact:true}).waitFor();
+  await bandLong.reload();await bandLong.locator('#restore').click();await select.waitFor({state:'visible'});
+  assert.deepEqual(await fields(),afterFirst);
+  await select.selectOption('1');assert.deepEqual(await fields(),afterSecond);
+  assert(await bandLong.locator('#band-undo').isHidden());
+  console.log('PASS long band preserves pages and saved MML and rejects stale split results');
+ }finally{await bandLong.close()}
  const unavailable=await context.newPage();
  try{
   await unavailable.addInitScript(()=>{
@@ -586,3 +635,4 @@ try{
  server.kill();
  await browser?.close();
 }
+

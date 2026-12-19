@@ -8,7 +8,7 @@ import {saveDraft, readDraft, clearDraft} from './draft.js';
 import {stemTrack} from './roles.js';
 import {Midi} from '@tonejs/midi';
 import {analyzeSamples} from './engine.js';
-import {splitScore,arrangeScore,rebalanceScore,estimateBpm,parseMML,editVoice,moveVoiceNote,pitchBandDraft} from './arrange.js';
+import {splitScore,arrangeScore,rebalanceScore,estimateBpm,parseMML,editVoice,moveVoiceNote,pitchBandDraft,bandPagesMatch} from './arrange.js';
 import {remainingText} from './progress-time.js';
 import {createDettatoClient} from './dettato/client.js';
 window.analyzeSamples=analyzeSamples;
@@ -141,6 +141,13 @@ function showPage(){
  el('page-info').textContent='全'+pages.length+'枚。表示中の範囲のみを出力します。自動保存は全曲です。'+
    (page.cuts || pages[i-1]?.cuts?'境界をまたぐ音は分けて演奏します。':'');
 }
+function presentPages(result,bpm,index=0){
+ pages=result;
+ const clock=t=>{const sec=Math.round(t*600/(48*bpm));return Math.floor(sec/600)+':'+(Math.floor(sec/10)%60+'').padStart(2,'0')+'.'+sec%10};
+ const select=el('score-page');select.replaceChildren();
+ pages.forEach((p,i)=>select.add(new Option((i?'続き '+i:'先頭')+'　'+clock(p.start)+'〜'+clock(p.end),String(i))));
+ select.selectedIndex=Math.min(index,pages.length-1);showPage();
+}
 el('score-page').onchange=showPage;
 el('undo-score').onclick=()=>{
  if(!originalScore)return;
@@ -159,11 +166,7 @@ async function splitForGame(automatic=false){
   }
   if(rev!==scoreRevision)return;
   if(!result.length)throw Error('演奏できる音がありません。');
-  originalScore??=voices;pages=result;
-  const clock=t=>{const sec=Math.round(t*600/(48*data.bpm));return Math.floor(sec/600)+':'+(Math.floor(sec/10)%60+'').padStart(2,'0')+'.'+sec%10};
-  const select=el('score-page');select.replaceChildren();
-  pages.forEach((p,i)=>select.add(new Option((i?'続き '+i:'先頭')+'　'+clock(p.start)+'〜'+clock(p.end),String(i))));
-  select.selectedIndex=0;showPage();
+  originalScore??=voices;presentPages(result,data.bpm);
   if(automatic)status('全パートが2,400文字以内になるよう、音を間引かず'+pages.length+'枚に分けました。');
  }catch(e){if(rev===scoreRevision)status('楽譜を分割できませんでした。'+e.message)}
  finally{el('trim-score').disabled=false}
@@ -219,7 +222,7 @@ let editPage=0;
 const editPageSize=16;
 const pitchLabel=n=>['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][n%12]+(Math.floor(n/12)-1);
 const band=el('pitch-band'),bandMin=el('band-min'),bandMax=el('band-max'),bandInfo=el('band-info');
-let bandDraft=null;
+let bandDraft=null,longBandUndo=null,longBandBusy=false;
 function clearBand(message=''){
  bandDraft=null;bandInfo.textContent=message;el('band-play').disabled=true;el('band-apply').disabled=true;
 }
@@ -230,7 +233,7 @@ for(const field of [bandMin,bandMax]){
 }
 const hasPitchEdits=()=>[...editsByPart.values()].some(p=>p.changes.size);
 const hasEdits=()=>originalsBeforeMove.size>0||hasPitchEdits();
-function clearNoteEdits(){editsByPart.clear();originalsBeforeMove.clear();editPage=0;editor.open=false;editPart.replaceChildren();movePart.replaceChildren();band.open=false;bandMin.value=bandMax.value='';clearBand()}
+function clearNoteEdits(){editsByPart.clear();originalsBeforeMove.clear();longBandUndo=null;editPage=0;editor.open=false;editPart.replaceChildren();movePart.replaceChildren();band.open=false;bandMin.value=bandMax.value='';clearBand()}
 function noteSource(index){
  if(!editsByPart.has(index)){
   const voice=voices[index], reference=voice.reference??voice.mml;
@@ -239,6 +242,7 @@ function noteSource(index){
  return editsByPart.get(index);
 }
 function renderNoteEditor(){
+ renderBandEditor();
  const blocked=!!(pages.length||originalScore||priorArrangement);
  editor.hidden=blocked;
  el('edit-unavailable').hidden=!blocked;
@@ -262,8 +266,6 @@ function renderNoteEditor(){
  el('edit-info').textContent=part.notes.length?(start+1)+'〜'+Math.min(start+editPageSize,part.notes.length)+'音目 ／ 全'+part.notes.length+'音':'このパートに音符はありません。';
  el('edit-prev').disabled=editPage===0;el('edit-next').disabled=editPage+1>=totalPages;
  el('edit-reset').disabled=!hasEdits();
- band.hidden=appliedParts<2;el('band-check').disabled=hasEdits();
- if(bandDraft&&bandDraft.revision!==scoreRevision)clearBand('楽譜または設定が変わりました。候補を確認し直してください。');
  const list=[];
  for(let i=start;i<Math.min(start+editPageSize,part.notes.length);i++){
   const n=part.notes[i],changed=part.changes.has(i)?part.changes.get(i):n.pitch, mute=changed===null;
@@ -299,7 +301,7 @@ function applyNoteMove(from,id){
  const result=moveVoiceNote(left.reference??left.mml,right.reference??right.mml,Math.round(playBpm),id);
  const scaled=result.map(v=>scaleVolume(v.mml,volume));
  if(scaled.some(mml=>mml.length>2400))throw Error('移動後に2,400文字を超えるため、変更しませんでした。');
- stop();scoreRevision++;
+ stop();scoreRevision++;longBandUndo=null;
  for(const [position,index,original] of [[0,from,left],[1,to,right]]){
   if(!originalsBeforeMove.has(index))originalsBeforeMove.set(index,{...original});
   editsByPart.delete(index);
@@ -309,29 +311,39 @@ function applyNoteMove(from,id){
  (editRows.querySelector('[data-edit-key="'+id+'-move"]')??movePart).focus({preventScroll:true});
  status((to?'和音'+to:'メロディ')+'に音符を1つ移しました。');
 }
+const bandScore=()=>pages.length?originalScore:originalScore?null:voices;
+function renderBandEditor(){
+ const paged=pages.length>0,host=el(paged?'split-band-host':'note-band-host');
+ if(band.parentNode!==host)host.append(band);
+ el('split-band-host').hidden=!paged||appliedParts<2||!!priorArrangement;
+ band.hidden=appliedParts<2;el('band-check').disabled=hasEdits()||longBandBusy;
+ el('band-undo').hidden=!longBandUndo;el('band-undo').disabled=longBandBusy;
+ if(bandDraft&&bandDraft.revision!==scoreRevision)clearBand('楽譜または設定が変わりました。候補を確認し直してください。');
+}
 function checkBand(){
  clearBand();
- if(converting||hasEdits()||pages.length||originalScore||priorArrangement||appliedParts<2)return;
- const current=voices.slice(0,appliedParts),volume=voiceVolumes.get(voiceKey(0,0))??12,instrument=voiceInstruments.get(voiceKey(0,0))??defaultInstrument;
+ const score=bandScore(),paged=pages.length>0;
+ if(converting||hasEdits()||longBandBusy||!score||priorArrangement||appliedParts<2)return;
+ const current=score.slice(0,appliedParts),volume=voiceVolumes.get(voiceKey(0,0))??12,instrument=voiceInstruments.get(voiceKey(0,0))??defaultInstrument;
  if(current.some(({index})=>(voiceInstruments.get(voiceKey(0,index))??defaultInstrument)!==instrument||(voiceVolumes.get(voiceKey(0,index))??12)!==volume)){
   clearBand('すべてのパートを同じ試聴楽器・音量にしてから確認してください。');return;
  }
  if(!bandMin.value||!bandMax.value||Number(bandMin.value)>Number(bandMax.value)){
   clearBand('音域の下限と上限を低い順に選んでください。');return;
  }
- const result=pitchBandDraft(current.map(v=>v.reference??v.mml),{bpm:Math.round(playBpm),min:Number(bandMin.value),max:Number(bandMax.value)});
+ const result=pitchBandDraft(current.map(v=>v.reference??v.mml),{bpm:Math.round(playBpm),min:Number(bandMin.value),max:Number(bandMax.value),limit:paged?Infinity:2400});
  if(!result.mmls){
   const reasons={ambiguous:'指定した音域に重なる音があります。範囲を狭めてください。',parts:'伴奏が残りの欄に収まらないため、楽譜は変更しません。',empty:'指定した音域に音がありません。',already:'指定した音域の音はすでにメロディ欄にそろっています。',overflow:'2,400文字を超える欄があるため、楽譜は変更しません。'};
   clearBand(reasons[result.reason]??'元の音や長さを保てないため、楽譜は変更しません。');return;
  }
  const output=result.mmls.map(reference=>({reference,mml:scaleVolume(reference,volume)}));
- if(output.some(v=>v.mml.length>2400)){clearBand('2,400文字を超える欄があるため、楽譜は変更しません。');return;}
- bandDraft={output,revision:scoreRevision};
- bandInfo.textContent='試聴候補：メロディ欄に '+result.lead+' 音。まだ楽譜は変更していません。';
+ if(!paged&&output.some(v=>v.mml.length>2400)){clearBand('2,400文字を超える欄があるため、楽譜は変更しません。');return;}
+ bandDraft={output,revision:scoreRevision,score,paged};
+ bandInfo.textContent='試聴候補：メロディ欄に '+result.lead+' 音。まだ楽譜は変更していません。'+(paged?'反映すると全曲を分割し直します。':'');
  el('band-play').disabled=el('band-apply').disabled=false;
 }
 function currentBand(){
- if(converting||!bandDraft||hasEdits()||pages.length||originalScore||priorArrangement||bandDraft.revision!==scoreRevision){
+ if(converting||longBandBusy||!bandDraft||hasEdits()||!bandScore()||priorArrangement||bandDraft.score!==bandScore()||bandDraft.revision!==scoreRevision){
   clearBand('楽譜または設定が変わりました。候補を確認し直してください。');return null;
  }
  return bandDraft.output;
@@ -343,13 +355,45 @@ el('band-play').onclick=()=>{
 };
 el('band-apply').onclick=()=>{
  const output=currentBand();if(!output)return;
- stop();scoreRevision++;
+ if(bandDraft.paged){applyBandPages(bandDraft).catch(e=>clearBand(e.message));return;}
+ stop();scoreRevision++;longBandUndo=null;
  for(let index=0;index<output.length;index++){
   originalsBeforeMove.set(index,{...voices[index]});const next=output[index];
   voices[index]={...voices[index],...next,outOfRange:parseMML(next.mml).some(n=>n.pitch<28||n.pitch>101)};
  }
  editsByPart.clear();clearBand('音域をメロディ欄に反映しました。元に戻すこともできます。');
  renderVoices();status('指定した音域をメロディ欄へ移しました。');
+};
+async function applyBandPages(draft){
+ const bpm=Math.round(playBpm),end=pages.at(-1).end;
+ const backup={score:originalScore,pages,selected:el('score-page').selectedIndex,promotion:lastPromotion};
+ const proposed=draft.score.map((v,index)=>draft.output[index]?{...v,...draft.output[index],outOfRange:false}:{...v});
+ const data={split:true,voices:proposed,bpm};
+ const fresh=()=>draft===bandDraft&&draft.revision===scoreRevision&&originalScore===backup.score&&pages===backup.pages&&!converting;
+ longBandBusy=true;el('band-apply').disabled=true;el('band-play').disabled=true;renderBandEditor();
+ bandInfo.textContent='音を保ったまま全曲を分割し直しています…';
+ try{
+  let result;
+  try{result=await regroupInWorker(data)}catch{if(!fresh())return;result=splitScore(proposed,bpm);}
+  if(!fresh())return;
+  if(!bandPagesMatch(proposed,result,bpm,end)){clearBand('すべての音を保てる分割を確認できません。元の楽譜は変更していません。');return;}
+  stop();longBandUndo=backup;originalScore=proposed;lastPromotion=null;clearBand();
+  presentPages(result,bpm);
+  bandInfo.textContent='音域をメロディ欄へ移して'+result.length+'枚に分割しました。';
+  status('全パートを2,400文字以内に分割しました。');
+ }catch(error){
+  if(fresh())clearBand('分割できませんでした。元の楽譜は変更していません。'+error.message);
+ }finally{
+  longBandBusy=false;
+  if(bandDraft===draft)clearBand('楽譜または設定が変わりました。候補を確認し直してください。');
+  renderBandEditor();
+ }
+}
+el('band-undo').onclick=()=>{
+ if(!longBandUndo||longBandBusy||converting||hasEdits())return;
+ const old=longBandUndo;longBandUndo=null;stop();originalScore=old.score;lastPromotion=old.promotion;clearBand();
+ presentPages(old.pages,Math.round(playBpm),old.selected);
+ bandInfo.textContent='音域の変更を取り消し、元のページに戻しました。';
 };
 function applyNoteEdit(index,id,pitch,key){
  if(pages.length||originalScore||priorArrangement)return;
@@ -360,7 +404,7 @@ function applyNoteEdit(index,id,pitch,key){
  const original=voices[index], volume=voiceVolumes.get(voiceKey(0,index))??12;
  const scaled=scaleVolume(result.mml,volume);
  if(scaled.length>2400&&original.mml.length<=2400)throw Error('この編集で2,400文字を超えるため、変更しませんでした。');
- stop();scoreRevision++;
+ stop();scoreRevision++;longBandUndo=null;
  part.changes=changes;
  voices[index]={...original,reference:result.mml,mml:scaled,outOfRange:result.outOfRange};
  renderVoices();
