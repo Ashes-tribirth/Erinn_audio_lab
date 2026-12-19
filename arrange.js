@@ -701,3 +701,32 @@ export function pitchBandDraft(mmls,{bpm,min,max,limit=2400}){
   if(!close(Math.max(...outputs.map(tail)),duration)||all.length!==actual.length||actual.some((n,i)=>n.pitch!==all[i].pitch||!close(n.start,all[i].start)||!close(n.duration,all[i].duration)||!close(n.velocity,all[i].velocity)))return {reason:'roundtrip'};
   return {mmls:outputs, lead:melody.length};
 }
+
+// Verify the worker's pages against the canonical score, not against a
+// concatenation of page strings. Notes crossing a cut retain both fragments.
+export function bandPagesMatch(score,pages,bpm,endLimit){
+ if(!Array.isArray(pages)||!pages.length)return false;
+ const tick=t=>Math.round(t*bpm*Q/60);
+ const read=m=>parseMML(m).map(n=>({pitch:n.pitch,start:tick(n.start),end:tick(n.start+n.duration),level:Math.round(n.velocity*15)}));
+ const tracks=score.map(v=>read(v.reference??v.mml));
+ if(Math.max(0,...tracks.map(t=>t.at(-1)?.end??0))!==endLimit)return false;
+ let cursor=0;
+ for(const page of pages){
+  if(page.start!==cursor||!Number.isInteger(page.end)||page.end<=cursor||page.end>endLimit||page.voices?.length!==tracks.length)return false;
+  let cuts=0;
+  for(const [i,track] of tracks.entries()){
+   const v=page.voices[i],reference=v?.reference??v?.mml;
+   if(v?.index!==i||typeof reference!=='string'||scaleVolume(reference,15).length>2400)return false;
+   const clip=[];
+   for(let j=firstOverlap(track,cursor);j<track.length&&track[j].start<page.end;j++){
+    const n=track[j];if(n.end>page.end)cuts++;
+    clip.push({...n,start:Math.max(n.start,cursor)-cursor,end:Math.min(n.end,page.end)-cursor});
+   }
+   const got=read(reference);
+   if(got.length!==clip.length||got.some((n,j)=>n.pitch!==clip[j].pitch||n.start!==clip[j].start||n.end!==clip[j].end||n.level!==clip[j].level))return false;
+  }
+  if(page.cuts!==cuts)return false;
+  cursor=page.end;
+ }
+ return cursor===endLimit;
+}
