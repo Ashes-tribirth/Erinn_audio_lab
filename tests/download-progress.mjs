@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {downloadModel} from '../dettato/js/download.js';
+import {downloadModel,downloadModelInRanges} from '../dettato/js/download.js';
 import {remainingText} from '../progress-time.js';
 function response(chunks,headers={}){
  const stream=new ReadableStream({start(c){for(const chunk of chunks)c.enqueue(Uint8Array.from(chunk));c.close()}});
@@ -42,3 +42,30 @@ assert.equal(remainingText(25,100,20),'残り約1分');
 assert.equal(remainingText(50,100,10),'残り約10秒');
 assert.equal(remainingText(0,100,3),'残り時間を計算中');
 console.log('PASS model progress, unknown size, failed downloads and time estimates');
+const commands=[], updatesRange=[];
+const payload=Uint8Array.from({length:9},(_,i)=>i+1);
+const rangeResponse=(start,end,options={})=>{
+ const raw=payload.slice(start,end+1);
+ return new Response(options.body??raw,{status:206,headers:{'content-range':`bytes ${start}-${end}/9`,'content-length':String(raw.length),etag:'"model-v1"',...options.headers}});
+};
+const received=await downloadModelInRanges('/model',(a,b)=>updatesRange.push([a,b]),async(_url,{headers})=>{
+ const [,first,last]=/^bytes=(\d+)-(\d+)$/.exec(headers.Range);commands.push(headers.Range);
+ return rangeResponse(Number(first),Number(last));
+},payload.length,4);
+assert.deepEqual(received,payload);
+assert.deepEqual(commands,['bytes=0-3','bytes=4-7','bytes=8-8']);
+assert.deepEqual(updatesRange,[[0,9],[4,9],[8,9],[9,9]]);
+let cancelledFirst=false;
+const ignoresRange=await downloadModelInRanges('/model',()=>{},async()=>new Response(new ReadableStream({cancel(){cancelledFirst=true}})),9,4);
+assert.equal(ignoresRange,null);assert.equal(cancelledFirst,true);
+await assert.rejects(downloadModelInRanges('/model',()=>{},async()=>rangeResponse(1,4),9,4),/一致/);
+await assert.rejects(downloadModelInRanges('/model',()=>{},async()=>rangeResponse(0,3,{body:new Uint8Array(2)}),9,4),/途中/);
+let rangesRead=0;
+await assert.rejects(downloadModelInRanges('/model',()=>{},async()=>{
+ if(rangesRead++===0)return rangeResponse(0,3);
+ return rangeResponse(4,7,{headers:{etag:'"model-v2"'}});
+},9,4),/受信中に変わり/);
+let ranAbort=false;
+await assert.rejects(downloadModelInRanges('/model',()=>{},async(_url,{signal})=>new Promise(()=>{signal.addEventListener('abort',()=>{ranAbort=true;});}),9,4,10),/長時間止ま/);
+assert.equal(ranAbort,true);
+console.log('PASS bounded model transfer order and identity, truncation/restart/timeout, and hosts without ranges');

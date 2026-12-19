@@ -83,11 +83,16 @@ el('tempo-help').addEventListener('toggle',()=>{if(el('tempo-help').open&&!el('t
 let sourceBpm = 120, playBpm = 120, sourceKey = '';
 function voiceKey(player,index){return player+':'+index}
 let scoreRevision=0, appliedParts=3;
-const marker='erinn:analysis';
-let interrupted=false;
+const marker='erinn:analysis',dettatoPhaseKey='erinn:dettato-phase';
+const dettatoPhases={boot:'採譜準備',receive:'モデル受信',runtime:'採譜プログラム準備',session:'モデル初期化',frontend:'採譜データの準備',audio:'音声読み込み',infer:'音の解析'};
+const boundedModelTransfers=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let interrupted=false,interruptedPhase='';
+function phase(name){try{sessionStorage.setItem(dettatoPhaseKey,name)}catch{}}
 try{
  interrupted=sessionStorage.getItem(marker)==='dettato';
- sessionStorage.removeItem(marker);
+ const previous=sessionStorage.getItem(dettatoPhaseKey)??'',match=/^receive:(\d{1,3})$/.exec(previous);
+ if(interrupted)interruptedPhase=match&&Number(match[1])<=100?'モデル受信 '+Number(match[1])+'%':(Object.prototype.hasOwnProperty.call(dettatoPhases,previous)?dettatoPhases[previous]:'');
+ sessionStorage.removeItem(marker);sessionStorage.removeItem(dettatoPhaseKey);
 }catch{}
 if(interrupted)el('method').value='ai';
 el('switch-spectral').onclick=()=>{el('method').value='spectral';el('rebuild').click()};
@@ -583,7 +588,7 @@ async function convertAttempt(method,sensitivity,list){
  try{
   for(let i=0;i<list.length;i++){
    const f=list[i],isMidi=/[.]midi?$/i.test(f.name);
-   let analysisStarted,downloadStarted;
+   let analysisStarted,downloadStarted,savedPercent=-1;
    const report=v=>{
     if(intent||!acceptProgress||!Number.isFinite(v))return;
     analysisStarted??=performance.now();
@@ -593,20 +598,27 @@ async function convertAttempt(method,sensitivity,list){
    };
    if(!isMidi&&method==='dettato'){
     try{sessionStorage.setItem(marker,'dettato')}catch{}
+    phase('boot');
     status('AIモデルを準備中…');
     activeClient=createDettatoClient(result=>{
      if(intent||!acceptProgress)return;
      if(result.download){
       const {loaded,total}=result.download;
       downloadStarted??=performance.now();
+      const percent=total>0?Math.round(loaded/total*100):null;
+      if(percent!==savedPercent){savedPercent=percent;phase(percent===null?'receive':'receive:'+percent);}
       if(total>0)el('progress').value=Math.min(1,loaded/total);else el('progress').removeAttribute('value');
-      status('AIモデルを読み込み中　'+(total>0?Math.round(loaded/total*100)+'%（'+remainingText(loaded,total,(performance.now()-downloadStarted)/1000)+'）':'残り時間を計算できません'));
+      status('AIモデルを読み込み中　'+(percent!==null?percent+'%（'+remainingText(loaded,total,(performance.now()-downloadStarted)/1000)+'）':'残り時間を計算できません'));
      }else if(result.stage){
-      if(result.stage==='音の解析を開始します…')analysisStarted=performance.now();
+      if(result.stage.startsWith('AIモデルを読み込み'))phase('receive');
+      if(result.stage.startsWith('採譜プログラムを準備'))phase('runtime');
+      if(result.stage.startsWith('AIモデルを準備'))phase('session');
+      if(result.stage.startsWith('採譜に必要なデータ'))phase('frontend');
+      if(result.stage==='音の解析を開始します…'){phase('infer');analysisStarted=performance.now();}
       el('progress').removeAttribute('value');status(result.stage);
      }else if(Number.isFinite(result.progress))report(result.progress);
     });
-    await activeClient.prepare();check();
+    await activeClient.prepare(boundedModelTransfers);check();phase('audio');
    }
    status(f.name+' を読み込み中…');
    let data;
@@ -651,7 +663,7 @@ async function convertAttempt(method,sensitivity,list){
   throw error;
  }finally{
   acceptProgress=false;
-  try{sessionStorage.removeItem(marker)}catch{}
+  try{sessionStorage.removeItem(marker);sessionStorage.removeItem(dettatoPhaseKey)}catch{}
   cancelButton.hidden=switchButton.hidden=true;
   cancelButton.onclick=switchButton.onclick=null;
   closeClient();el('progress').hidden=true;
@@ -749,5 +761,5 @@ try{auto.checked=localStorage.getItem('erinn:auto')==='1'}catch{}
 if(readDraft())restore.hidden=forget.hidden=false;
 
 const bootstrap=window.__erinnBootstrap;
-if(bootstrap){bootstrap.ready=true;el('retry-app').hidden=true;const pending=bootstrap.files;bootstrap.files=null;if(pending&&pending.length)choose(pending).catch(e=>status(e.message));else status(interrupted?'前回の精密採譜が中断されました。標準AIに切り替えました。音源を選び直してください。':'音源を選んでください。')}
+if(bootstrap){bootstrap.ready=true;el('retry-app').hidden=true;const pending=bootstrap.files;bootstrap.files=null;if(pending&&pending.length)choose(pending).catch(e=>status(e.message));else status(interrupted?'前回の精密採譜が中断されました。標準AIに切り替えました。音源を選び直してください。'+(interruptedPhase?'（最後に確認した工程：'+interruptedPhase+'）':''):'音源を選んでください。')}
 
