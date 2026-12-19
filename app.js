@@ -86,6 +86,15 @@ let scoreRevision=0, appliedParts=3;
 const marker='erinn:analysis',dettatoPhaseKey='erinn:dettato-phase';
 const dettatoPhases={boot:'採譜準備',receive:'モデル受信',runtime:'採譜プログラム準備',session:'モデル初期化',frontend:'採譜データの準備',audio:'音声読み込み',infer:'音の解析',buffers:'解析用メモリの準備',features:'音声の特徴を計算',predict:'AI推論',collect:'推定結果の読み取り',assemble:'採譜結果の組み立て'};
 const boundedModelTransfers=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+// Pause the unverified heavy model on iOS/iPadOS, including iPad desktop mode.
+// Gate worker startup below as well as the option; never silently start Basic Pitch.
+const dettatoPausedOnDevice=boundedModelTransfers;
+if(dettatoPausedOnDevice){
+ const option=el('method').querySelector('option[value="dettato"]');
+ option.disabled=true;option.textContent='精密採譜 dettato（iPhone・iPadでは提供を一時停止中）';
+ const notice=el('dettato-device-notice');if(notice)notice.hidden=false;
+ el('method').value='ai';
+}
 let interrupted=false,interruptedPhase='';
 function phase(name){try{sessionStorage.setItem(dettatoPhaseKey,name)}catch{}}
 try{
@@ -557,10 +566,16 @@ async function convert(){
  if(converting)return;
  if(hasEdits())throw Error('音符を編集した楽譜が表示されています。設定を反映し直すには「音符の編集」で編集を元に戻してください。');
  if(!files.length)throw Error('先に音源を選んでください。');
+ const method=el('method').value;
+ if(dettatoPausedOnDevice&&method==='dettato'){
+  el('method').value='ai';updateModeHint();
+  status('この端末ではdettatoを一時停止しています。選んだ音源はそのままです。標準AIで始めるには「変換する」を押してください。');
+  return;
+ }
  converting=true;setConverting(true);
  try{
   const list=files.slice(),sensitivity=Number(el('sense').value);
-  if(await convertAttempt(el('method').value,sensitivity,list)){
+  if(await convertAttempt(method,sensitivity,list)){
    el('method').value='ai';
    status('同じ音源で標準AIを開始します…');
    await convertAttempt('ai',sensitivity,list);
@@ -769,5 +784,5 @@ try{auto.checked=localStorage.getItem('erinn:auto')==='1'}catch{}
 if(readDraft())restore.hidden=forget.hidden=false;
 
 const bootstrap=window.__erinnBootstrap;
-if(bootstrap){bootstrap.ready=true;el('retry-app').hidden=true;const pending=bootstrap.files;bootstrap.files=null;if(pending&&pending.length)choose(pending).catch(e=>status(e.message));else status(interrupted?'前回の精密採譜が中断されました。標準AIに切り替えました。音源を選び直してください。'+(interruptedPhase?'（最後に確認した工程：'+interruptedPhase+'）':''):'音源を選んでください。')}
+if(bootstrap){bootstrap.ready=true;el('retry-app').hidden=true;const pending=bootstrap.files;bootstrap.files=null;if(pending&&pending.length)choose(pending).catch(e=>status(e.message));else status(interrupted?'前回の精密採譜は中断されました。音源を選び直し、使う採譜方法を確認してから変換してください。'+(interruptedPhase?'（最後に確認した工程：'+interruptedPhase+'）':''):'音源を選んでください。')}
 
