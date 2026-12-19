@@ -264,6 +264,46 @@ function firstOverlap(events,start) {
   return lo;
 }
 
+// Only explicit multi-audio stems supply this signal. An arbitrary MML lane
+// or MIDI track name is not evidence of a vocal pause.
+function clearExplicitStemRests(voices,ranges,stemSettings){
+ if(voices.length<3||!stemSettings?.[0])return null;
+ const isStem=n=>String(n.track??'').startsWith('lead:');
+ const lead=voices[0].events.filter(isStem);
+ if(lead.length<2||new Set(lead.map(n=>n.track)).size!==1||voices.slice(1).some(v=>v.events.some(isStem)))return null;
+ const first=lead[0].end,last=lead.at(-1).start;
+ const next=voices.map(v=>({...v,events:v.events.slice()})),melody=next[0].events;
+ const valid=d=>d===0||d===3||d===4||d>=6;
+ let moved=0;
+ for(let i=0;i<melody.length;i++){
+  const n=melody[i];
+  if(isStem(n)||n.start<first||n.end>last||lead[firstOverlap(lead,n.start)]?.start<n.end)continue;
+  if(moved>=128)return null;
+  const previous=melody[i-1]?.end??0,following=melody[i+1]?.start;
+  if(following!==undefined&&!valid(following-previous))return null;
+  let found=false;
+  for(let part=1;part<next.length;part++){
+   if(stemSettings[part]?.instrument!==stemSettings[0].instrument||stemSettings[part]?.volume!==stemSettings[0].volume)continue;
+   const lane=next[part].events,at=firstOverlap(lane,n.start);
+   const left=lane[at-1]?.end??0,right=lane[at]?.start;
+   if(!valid(n.start-left)||(right!==undefined&&!valid(right-n.end)))continue;
+   if(foldPitch(n.pitch,ranges?.[0])!==foldPitch(n.pitch,ranges?.[part]))continue;
+   lane.splice(at,0,n);melody.splice(i--,1);moved++;found=true;break;
+  }
+  if(!found)return null;
+ }
+ return moved?next:null;
+}
+
+function sameScoreEvents(a,b,bpm){
+ const measure=parts=>parts.flatMap(({mml})=>parseMML(mml).map(n=>[Math.round(n.start*bpm*Q/60),n.pitch,Math.round(n.duration*bpm*Q/60),Math.round(n.velocity*15)].join(':'))).sort();
+ const tail=parts=>Math.round(Math.max(0,...parts.map(({mml})=>mml?parseMML(mml+'O4C1').at(-1).start:0))*bpm*Q/60);
+ try{
+  const before=measure(a),after=measure(b);
+  return tail(a)===tail(b)&&before.length===after.length&&before.every((note,i)=>after[i]===note);
+ }catch{return false}
+}
+
 function encodeOriginal(v,start,end,bpm,grid) {
   const tokens=[]; let cursor=start,octave=null;
   function emit(symbol,ticks) {
@@ -435,7 +475,7 @@ function thinAccompaniment(voices){
 }
 
 // Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
-export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false,keepLead=false,rhythmBeatTicks=Q,pitchRanges=null) {
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false,keepLead=false,rhythmBeatTicks=Q,pitchRanges=null,stemSettings=null) {
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<(pitchRanges?0:12) || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
@@ -457,8 +497,8 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, d
   }
   const total=Math.max(0,...voices.map(voice=>voice.events.at(-1)?.end||0));
   const ref=dynamic?referenceStrength(voices.flatMap(v=>v.events)):0;
-  return Array.from({length:6},(_,index)=>{
-    const v=voices[index];
+  const makeScore=parts=>Array.from({length:6},(_,index)=>{
+    const v=parts[index];
     let folded=0;
     const events=(v?.events??[]).map(n=>{
       const pitch=foldPitch(n.pitch,pitchRanges?.[index]);
@@ -471,6 +511,15 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, d
     const mml=dynamic && flat?withDynamics(flat,events,ref):flat;
     return {index,mml,...(pitchRanges?{folded}:{}),outOfRange:events.some(note=>note.pitch<28 || note.pitch>101)};
   });
+  const original=makeScore(voices);
+  if(!audioOnly||original.some(v=>scaleVolume(v.mml,15).length>2400))return original;
+  const protectedRests=clearExplicitStemRests(voices,pitchRanges,stemSettings);
+  if(!protectedRests)return original;
+  try{
+   const candidate=makeScore(protectedRests);
+   if(candidate.some(v=>scaleVolume(v.mml,15).length>2400)||!sameScoreEvents(original,candidate,Math.round(playBpm)))return original;
+   return candidate;
+  }catch{return original}
 }
 
 
