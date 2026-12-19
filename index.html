@@ -43,53 +43,55 @@
 <section class="panel settings-panel" aria-labelledby="conversion-settings">
 <div class="panel-heading"><span class="step-no" aria-hidden="true">02</span><h2 id="conversion-settings">変換の設定</h2></div>
 <div class="grid">
-<label>使用パート数<select id="parts">
+<label>楽譜をいくつのパートに分けるか<select id="parts">
 <option value="1">1パート</option>
 <option value="2">2パート</option>
-<option value="3" selected>3パート</option>
+<option value="3" selected>3パート（初期設定）</option>
 <option value="4">4パート</option>
 <option value="5">5パート</option>
 <option value="6">6パート</option></select></label>
-<label>試聴楽器（一括）<select id="all-instruments"></select></label>
-<label>音符のタイミング<select id="rhythm">
-<option value="standard" selected>拍に合わせる（16分音符）</option>
+<label>試聴する楽器をまとめて選ぶ<select id="all-instruments"></select></label>
+<label>音を鳴らすタイミング<select id="rhythm">
+<option value="standard" selected>拍に合わせる（標準・16分音符）</option>
 <option value="faithful">原音のまま</option>
 <option value="beats">拍に合わせる（三連符も推定）</option>
 <option value="tidy">三連符も推定＋隙間をつなぐ</option>
 </select></label>
-<label>演奏テンポ（BPM）<input id="tempo" type="number" min="32" max="255" placeholder="自動"></label>
+<label>再生の速さ（演奏テンポ・BPM）<input id="tempo" type="number" min="32" max="255" placeholder="自動"></label>
 </div>
+<p>最初は初期設定のまま変換できます。再生の速さは空欄がおすすめ。数字を上げると速く鳴りますが、音符の並びは変わりません。</p>
 <details><summary>詳しい演奏・採譜の設定</summary>
 <div class="grid">
-<label id="source-tempo-row" hidden>採譜テンポ（BPM）<input id="source-tempo" type="number" min="32" max="255" step="1" placeholder="自動" aria-describedby="source-tempo-hint"><small id="source-tempo-hint">自動推定が合わないときに指定。元音源から拾った音を、このテンポで並べ直します。</small></label>
-<label>音の強弱<select id="dynamics">
-<option value="on">強弱を反映（文字数に応じて簡略化）</option>
-<option value="off">均一（従来どおり）</option></select></label>
-<label>編曲方式<select id="density">
-<option value="normal">標準</option>
-<option value="compact">全曲優先（音を整理して文字数を節約）</option>
+<label id="source-tempo-row" hidden>音符を並べる基準（採譜テンポ・BPM）<input id="source-tempo" type="number" min="32" max="255" step="1" placeholder="自動" aria-describedby="source-tempo-hint"><small id="source-tempo-hint">通常は空欄。元の曲の拍と合わないときだけ、曲のBPM（1分あたりの拍数）を入れて、拾った音を拍に合わせて並べ直します。</small></label>
+<label>拾った音の強弱を残すか<select id="dynamics">
+<option value="on">強弱を残す（文字数に応じて簡略化）</option>
+<option value="off">音量をそろえる</option></select></label>
+<label>曲の音をどのくらい残すか<select id="density">
+<option value="normal">標準（迷ったらこれ）</option>
+<option value="compact">全曲優先（重なる音などを減らして文字数を節約）</option>
 <option value="clear">すっきり（混み合う伴奏音を減らす）</option>
 </select></label>
-<label>伴奏の短い音<select id="min-note">
+<label>短い伴奏音を残すか<select id="min-note">
 <option value="0">残す（標準）</option>
 <option value="60">60ミリ秒未満を省く</option>
 <option value="100">100ミリ秒未満を省く</option>
 <option value="150">150ミリ秒未満を省く</option>
 </select></label>
-<label>採譜方式<select id="method">
-<option value="ai">AI 採譜（標準・Basic Pitch）</option>
-<option value="dettato">精密採譜 dettato（試験版・本体約64MB・長時間）</option>
-<option value="spectral">周波数解析（AI不要）</option></select></label>
-<label>採譜感度（標準・周波数解析）<input id="sense" type="range" min="0" max="100" value="30"></label>
+<label>曲から音を拾う方法<select id="method">
+<option value="ai">標準AI（迷ったらこれ・Basic Pitch）</option>
+<option value="dettato">精密採譜 dettato（試験版・本体約64MB・時間がかかる）</option>
+<option value="spectral">軽量方式（周波数解析・AIなし）</option></select></label>
+<label>小さな音を拾う感度（初期値30）<input id="sense" type="range" min="0" max="100" value="30"></label>
 </div>
-<label class="check-setting"><input id="keep-lead" type="checkbox" disabled>旋律パートのつながりを優先する</label>
+<label class="check-setting"><input id="keep-lead" type="checkbox" disabled>メロディが途切れにくいようにする</label>
 <p>標準編曲・標準AIで音声を1つ選んだときに使えます。伴奏の配分も変わるため、結果を試聴して使い分けてください。</p>
-<label class="check-setting"><input id="suppress-ghosts" type="checkbox" checked disabled>弱い倍音・短い誤検出候補を省く</label>
-<p>標準AIで音声を1つ選んだときに使えます。除外した音は、変換結果から1音ずつ戻せます。</p>
-<label class="check-setting"><input id="fold-range" type="checkbox" checked>ゲームの楽譜試聴範囲（E1〜F7）に収める</label>
-<p>範囲外の音だけ、音名を変えずにオクターブを移します。実演時の楽器別音域は未確認です。バスドラムには適用しません。楽器を変えた後は「設定を反映」で書き出しに反映できます。</p>
-<p>変換後も設定を変更できます。試聴楽器は選ぶとすぐに反映され、その他は「設定を反映」を押すと変わります。すっきりは3パート以上で有効です。</p>
-<p>演奏テンポは出来上がった楽譜を鳴らす速さだけを変えます。音符の並び直しには「採譜テンポ」を使います。標準の拍補正では16分音符を基準に、短い隙間をつなぎます。原音のタイミングを優先する場合は「原音のまま」、三連符を残したい曲は「三連符も推定」を選んでください。</p>
+<label class="check-setting"><input id="suppress-ghosts" type="checkbox" checked disabled>余計に拾ったと思われる音を省く</label>
+<p>標準AIで音声を1つ選んだときに使えます。迷ったらオンのままで。省いた音は変換結果から1音ずつ戻せます。</p>
+<label class="check-setting"><input id="fold-range" type="checkbox" checked>ゲームの楽譜試聴で鳴る高さに収める（E1〜F7）</label>
+<p>範囲外の音だけ、ドはドのまま、1オクターブ単位で高さを移します。実演時の楽器別音域は未確認です。バスドラムには適用しません。楽器を変えた後は「設定を反映」で書き出しに反映できます。</p>
+<p>感度を上げると小さな音を拾いやすくなりますが、余計な音も増えることがあります。感度を変えられるのは標準AIと軽量方式です。「すっきり」は3パート以上で使えます。</p>
+<p>音を鳴らすタイミングは通常は標準で大丈夫です。曲の間合いを残したいときは「原音のまま」、1拍を3つに分けるリズムを残したいときは「三連符も推定」を選びます。</p>
+<p>試聴楽器は選ぶとすぐ変わります。それ以外の変更は「設定を反映」を押してください。</p>
 <p id="compact-hint" hidden>全曲優先は音の位置と長さを拍に合わせ、弱い音や重なる音を減らします。曲によっては上限を超えます。元のタイミングを重視する場合は「標準」を選んでください。</p>
 </details>
 <div class="convert-action"><button id="rebuild" type="button" disabled>変換する</button></div>
