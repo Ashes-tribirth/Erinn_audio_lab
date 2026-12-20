@@ -83,7 +83,7 @@ try{
  const url='http://127.0.0.1:'+port;
  await page.goto(url);
  assert(await page.locator('#rebuild').isDisabled());
- async function stageAndConvert(name,mimeType,buffer){
+ async function stageAndConvert(name,mimeType,buffer,beforeConvert){
   await page.setInputFiles('#files',{name,mimeType,buffer});
   await page.locator('#original').getByText(name,{exact:true}).waitFor({state:'visible'});
   assert.equal(await page.locator('#source-selection').innerText(),name);
@@ -94,6 +94,11 @@ try{
   assert(await page.locator('#progress').isHidden());
   assert.equal(await page.locator('#rebuild').innerText(),'変換する');
   assert.equal(await page.locator('#files').inputValue(),'');
+  const midiOnly=/\.midi?$/i.test(name);
+  for(const id of ['method-row','sense-row','sense-hint']){
+   assert.equal(await page.locator('#'+id).evaluate(el=>el.hidden),midiOnly);
+  }
+  await beforeConvert?.();
   await page.locator('#rebuild').click();
  }
  await page.locator('summary').first().click();
@@ -288,9 +293,8 @@ try{
  console.log('PASS overflow options and reversible cut');
  if(!await page.locator('#rhythm').isVisible())await page.locator('summary').first().click();
  await page.selectOption('#rhythm','beats');
- await page.selectOption('#method','ai');
  const {pitches,bytes}=scaleWav();
- await stageAndConvert('single-line.wav','audio/wav',bytes);
+ await stageAndConvert('single-line.wav','audio/wav',bytes,()=>page.selectOption('#method','ai'));
  await page.locator('#summary').filter({hasText:/11音を採譜/}).waitFor({state:'visible',timeout:45000});
  assert.match(await page.innerText('#summary'),/推定 120 BPM ／ 演奏 120 BPM/);
  const readAudioParts=()=>page.locator('#voices textarea').evaluateAll(xs=>xs.map(x=>x.value));
