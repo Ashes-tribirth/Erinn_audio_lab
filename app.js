@@ -55,6 +55,13 @@ function canSuppressGhosts(){
 function canPreferLead(){return canSuppressGhosts()&&el('density').value==='normal';}
 function updateModeHint(){
  const compact=el('density').value==='compact';
+ const midiOnly=files.length>0&&files.every(f=>/\.midi?$/i.test(f.name));
+ const senseUnavailable=midiOnly||el('method').value==='dettato';
+ el('method-row').hidden=midiOnly;
+ el('method').disabled=midiOnly;
+ el('sense-row').hidden=senseUnavailable;
+ el('sense').disabled=senseUnavailable;
+ el('sense-hint').hidden=senseUnavailable;
  const sourceUnavailable=compact||!files.length||files.some(f=>/\.midi?$/i.test(f.name));
  el('source-tempo-row').hidden=sourceUnavailable;
  el('source-tempo').disabled=sourceUnavailable;
@@ -677,7 +684,11 @@ async function convertAttempt(method,sensitivity,list){
    for(const n of found)pending.push({...n,track});
   }
   cancelButton.hidden=switchButton.hidden=true;
-  if(!pending.length)throw Error('音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');
+  if(!pending.length)throw Error(!hasAudio
+   ?'MIDIから音符を読み取れませんでした。メロディや伴奏の音符を含むMIDIを選んでください。'
+   :method==='dettato'
+    ?'音符を検出できませんでした。標準AIに切り替えるか、旋律のステムを選んでください。'
+    :'音符を検出できませんでした。感度を上げるか、旋律のステムを選んでください。');
   notes=pending;restoredGhosts.clear();sourceKey=key;envelope=energy;pulse=midiTempo?null:undefined;
   sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));
   await renderConversion();

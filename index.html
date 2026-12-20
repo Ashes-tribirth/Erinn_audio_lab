@@ -81,11 +81,11 @@
 <option value="100">100ミリ秒未満を省く</option>
 <option value="150">150ミリ秒未満を省く</option>
 </select></label>
-<label>曲から音を拾う方法<select id="method">
+<label id="method-row">曲から音を拾う方法<select id="method">
 <option value="ai">標準AI（迷ったらこれ・Basic Pitch）</option>
 <option value="dettato">精密採譜 dettato（試験版・本体約64MB・時間がかかる）</option>
 <option value="spectral">軽量方式（周波数解析・AIなし）</option></select></label>
-<label>小さな音を拾う感度（初期値30）<input id="sense" type="range" min="0" max="100" value="30"></label>
+<label id="sense-row">小さな音を拾う感度（初期値30）<input id="sense" type="range" min="0" max="100" value="30"></label>
 </div>
 <label class="check-setting"><input id="keep-lead" type="checkbox" disabled>メロディが途切れにくいようにする</label>
 <p>標準編曲・標準AIで音声を1つ選んだときに使えます。伴奏の配分も変わるため、結果を試聴して使い分けてください。</p>
@@ -93,7 +93,8 @@
 <p>標準AIで音声を1つ選んだときに使えます。迷ったらオンのままで。省いた音は変換結果から1音ずつ戻せます。</p>
 <label class="check-setting"><input id="fold-range" type="checkbox" checked>ゲームの楽譜試聴で鳴る高さに収める（E1〜F7）</label>
 <p>範囲外の音だけ、ドはドのまま、1オクターブ単位で高さを移します。実演時の楽器別音域は未確認です。バスドラムには適用しません。楽器を変えた後は「設定を反映」で書き出しに反映できます。</p>
-<p>感度を上げると小さな音を拾いやすくなりますが、余計な音も増えることがあります。感度を変えられるのは標準AIと軽量方式です。「すっきり」は3パート以上で使えます。</p>
+<p id="sense-hint">感度を上げると小さな音を拾いやすくなりますが、余計な音も増えることがあります。感度を変えられるのは標準AIと軽量方式です。</p>
+<p>「すっきり」は3パート以上で使えます。</p>
 <p>音を鳴らすタイミングは通常は標準で大丈夫です。曲の間合いを残したいときは「原音のまま」、1拍を3つに分けるリズムを残したいときは「三連符も推定」を選びます。</p>
 <p>試聴楽器は選ぶとすぐ変わります。それ以外の変更は「設定を反映」を押してください。</p>
 <p id="compact-hint" hidden>全曲優先は音の位置と長さを拍に合わせ、弱い音や重なる音を減らします。曲によっては上限を超えます。元のタイミングを重視する場合は「標準」を選んでください。</p>
