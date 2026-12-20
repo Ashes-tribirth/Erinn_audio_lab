@@ -72,6 +72,10 @@ h1{font-size:clamp(2.1rem,4.2vw,3.9rem);font-weight:780;letter-spacing:-.075em;l
 #original strong{display:block;font-size:.89rem;margin:0;overflow-wrap:anywhere}
 #original strong::before{content:"";display:inline-block;width:6px;height:6px;background:var(--accent);border-radius:50%;margin-right:8px;vertical-align:.12em}
 #original audio{margin-top:8px;width:100%;height:40px}
+.source-panel>label:first-of-type{margin-bottom:12px}
+#suno-panel{margin:12px 0;padding:12px;border:1px solid var(--border,#30413a);border-radius:10px;min-width:0}
+#suno-panel label{overflow-wrap:anywhere}
+#suno-roles{margin-top:10px}
 .source-hint{font-size:.79rem;margin:11px 0}
 .local-note{display:flex;align-items:center;gap:7px;color:var(--muted);padding-top:11px;border-top:1px solid var(--line);font-size:.8rem}
 .local-note svg{flex:0 0 17px;width:17px;height:17px;color:var(--accent)}

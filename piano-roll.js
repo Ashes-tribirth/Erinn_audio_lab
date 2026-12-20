@@ -23,7 +23,7 @@ export function setupPianoRoll({panel,read,commit}){
    const s=state(), notes=h.notes;
    const parts=s.parts||s.voices.length, previous=Number(lane.value)||0; lane.replaceChildren();toggle.replaceChildren();
    for(let i=0;i<parts;i++){
-     const name=i===0?'メロディ':'和音 '+i;lane.add(new Option(name,String(i)));
+     const name=s.labels?.[i]??(i===0?'メロディ':'和音 '+i);lane.add(new Option(name,String(i)));
      const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=!hidden.has(i);
      input.onchange=()=>{if(input.checked)hidden.delete(i);else hidden.add(i);render();};label.append(input,name);toggle.append(label);
    } lane.value=String(Math.min(previous,parts-1));

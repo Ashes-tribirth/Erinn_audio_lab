@@ -30,12 +30,25 @@
 <div class="workspace">
 <section class="panel source-panel" aria-labelledby="source-heading">
 <div class="panel-heading"><span class="step-no" aria-hidden="true">01</span><h2 id="source-heading">音源を選ぶ</h2></div>
+<label>入力の種類<select id="input-layout">
+  <option value="standard">通常の変換</option>
+  <option value="suno">Sunoの分離ステム（役割を固定）</option>
+</select></label>
 <label class="drop" for="files">
   <span class="drop-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
   <span class="drop-title">曲を選ぶ</span><span class="file-types" id="source-selection" aria-live="polite">MP3 / WAV / MIDI</span>
   <input type="file" id="files" aria-label="曲を選ぶ" aria-describedby="source-hint" accept=".mp3,.wav,.mid,.midi,audio/*" multiple>
 </label>
 <div id="original"></div>
+<fieldset id="suno-panel" hidden>
+ <legend>Sunoステムの割り当て</legend>
+ <p>同じ曲・同じ開始位置の音声を選んでください。ファイル名から役割を提案します。合っていなければ変更できます。</p>
+ <p>メロディ・対旋律・低音には各1本。残り3枠は Keyboard、Guitar、Strings、Synth、Brass、Woodwinds、Other の順です。各枠は一度に1音。たとえばKeyboardの同時和音は1本の線になります。入らない音やステムがあります。</p>
+ <label><input type="checkbox" id="suno-drums">空きがあれば Drums・Percussion も音高で採譜する（試験的）</label>
+ <p>通常はオフ。オンでも打楽器のリズム譜にはなりません。</p>
+ <div class="grid" id="suno-roles"></div>
+ <p id="suno-selection" role="status"></p>
+</fieldset>
 <p class="source-hint" id="source-hint">ステムは曲の開始位置をそろえて、まとめて選んでください。</p>
 <div class="local-note"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><rect x="4.5" y="9" width="11" height="7" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M7 9V6a3 3 0 1 1 6 0v3" stroke="currentColor" stroke-width="1.4"/></svg>音源は端末内で処理します</div>
 </section>
@@ -43,7 +56,7 @@
 <section class="panel settings-panel" aria-labelledby="conversion-settings">
 <div class="panel-heading"><span class="step-no" aria-hidden="true">02</span><h2 id="conversion-settings">変換の設定</h2></div>
 <div class="grid">
-<label>楽譜をいくつのパートに分けるか<select id="parts">
+<label id="parts-row">楽譜をいくつのパートに分けるか<select id="parts">
 <option value="1">1パート</option>
 <option value="2">2パート</option>
 <option value="3" selected>3パート（初期設定）</option>
@@ -70,7 +83,7 @@
 <label>拾った音の強弱を残すか<select id="dynamics">
 <option value="on">強弱を残す（文字数に応じて簡略化）</option>
 <option value="off">音量をそろえる</option></select></label>
-<label>曲の音をどのくらい残すか<select id="density">
+<label id="density-row">曲の音をどのくらい残すか<select id="density">
 <option value="normal">標準（迷ったらこれ）</option>
 <option value="compact">全曲優先（重なる音などを減らして文字数を節約）</option>
 <option value="clear">すっきり（混み合う伴奏音を減らす）</option>
@@ -119,6 +132,8 @@
 <span id="saved" role="status"></span></div>
 <section class="panel result-panel" id="result" hidden><div class="panel-heading"><span class="step-no" aria-hidden="true">03</span><h2>演奏用の楽譜</h2></div>
 <p id="summary"></p>
+<p id="suno-durations" hidden></p>
+<p id="suno-note" hidden>ファイルの割り当てどおりに役割を固定しています。音符の正確さを判定したものではありません。長い曲は複数枚に分かれます。ゲームに貼る前に各欄を試聴してください。</p>
 <p id="fold-summary" hidden></p>
 <details id="ghost-review" hidden><summary id="ghost-count"></summary><p>音を戻しても、採譜はやり直しません。</p><div id="ghost-rows"></div></details>
 <p id="preview-status" role="status" aria-live="polite"></p>
