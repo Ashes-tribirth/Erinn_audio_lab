@@ -1,3 +1,4 @@
+import {setupPianoRoll} from './piano-roll.js';
 import {editorPitchRange} from './pitch-range.js';
 import {losslessTempoCorrection,applyPlaybackTempo} from './tempo-correction.js';
 import {suppressGhosts} from './ghosts.js';
@@ -39,7 +40,7 @@ allInstruments.onchange=()=>{
 };
 const voiceInstruments = new Map(), voiceVolumes = new Map();
 const {play, stop, changeVoice} = createPreview({
- status, voiceInstruments,
+ status, voiceInstruments,onPosition:seconds=>pianoRoll?.position(seconds),
  pauseOriginal() {
   for (const player of el('original').querySelectorAll('audio')) player.pause();
  }
@@ -232,6 +233,11 @@ function render(){
  appliedMode=mode;arrangementBpm=inferred;playBpm=playback;appliedParts=count;appliedSourceTempo=override;
  clearPages();clearNoteEdits();voices=nextScore;renderVoices();
 }
+const pianoRoll=setupPianoRoll({
+ panel:el('piano-roll'),
+ read:()=>({blocked:!!(pages.length||originalScore||priorArrangement||!voices.some(v=>v.mml)),voices,bpm:Math.round(playBpm),parts:appliedParts,volumes:voices.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)}),
+ commit:next=>{stop();scoreRevision++;editsByPart.clear();originalsBeforeMove.clear();voices=next;renderVoices();}
+});
 const editor=el('note-editor'), editPart=el('edit-part'), editRows=el('edit-rows'), movePart=el('edit-move-part');
 const editsByPart=new Map(), originalsBeforeMove=new Map();
 let editPage=0;
@@ -249,7 +255,7 @@ for(const field of [bandMin,bandMax]){
 }
 const hasPitchEdits=()=>[...editsByPart.values()].some(p=>p.changes.size);
 const hasEdits=()=>originalsBeforeMove.size>0||hasPitchEdits();
-function clearNoteEdits(){editsByPart.clear();originalsBeforeMove.clear();longBandUndo=null;editPage=0;editor.open=false;editPart.replaceChildren();movePart.replaceChildren();band.open=false;bandMin.value=bandMax.value='';clearBand()}
+function clearNoteEdits(){pianoRoll.reset();editsByPart.clear();originalsBeforeMove.clear();longBandUndo=null;editPage=0;editor.open=false;editPart.replaceChildren();movePart.replaceChildren();band.open=false;bandMin.value=bandMax.value='';clearBand()}
 function noteSource(index){
  if(!editsByPart.has(index)){
   const voice=voices[index], reference=voice.reference??voice.mml;
@@ -552,7 +558,7 @@ function renderVoices(persistChanges=true){
   el('voices').append(box);
  }
  syncInstrumentSelector();
- el('result').hidden=false;updateRebalanceVisibility();renderNoteEditor();if(persistChanges)persist();
+ el('result').hidden=false;updateRebalanceVisibility();renderNoteEditor();pianoRoll.render();if(persistChanges)persist();
  status(tooLong?'2,400文字を超えているパートがあります。':rangeProblem?'楽譜ができました。一部の音はゲーム内で高さが変わる場合があります。':'楽譜ができました。');
 }
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}

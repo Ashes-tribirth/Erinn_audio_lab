@@ -4,7 +4,7 @@ import {loadPreview} from './preview-loader.js';
 export const previewInstruments=['リュート','マンドリン','ピアノ','フルート','バイオリン','シャリュモー','シロフォン','バスドラム'];
 const programs={'リュート':24,'マンドリン':25,'ピアノ':0,'フルート':73,'バイオリン':40,'シャリュモー':71,'シロフォン':13,'バスドラム':0};
 
-export function createPreview({status, voiceInstruments, pauseOriginal}) {
+export function createPreview({status, voiceInstruments, pauseOriginal,onPosition}) {
  const activeNotes = new Map();
  let ctx, synth, synthPromise, workletPromise, soundfontBytes;
  let usingFallback = false, playId = 0;
@@ -59,7 +59,7 @@ function showPosition(seconds){
  const label=timeLabel(seconds)+' / '+timeLabel(duration);
  if(clock.textContent!==label)clock.textContent=label;
  if(!dragging)seek.value=String(seconds);
- seek.setAttribute('aria-valuetext',label);
+ seek.setAttribute('aria-valuetext',label);onPosition?.(seconds);
 }
 function silence(){
  playId++;

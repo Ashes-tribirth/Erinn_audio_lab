@@ -141,6 +141,15 @@
 <p id="page-info"></p>
 </section>
 <p id="edit-unavailable" hidden>音符を編集するには、楽譜を元の全曲・編曲に戻してください。</p>
+<details id="piano-roll" hidden>
+<summary>ピアノロールで編集</summary>
+<p>音符をタップして選ぶと、位置・高さ・長さを変更できます。MMLにすぐ反映されます。</p>
+<div class="roll-tools"><button type="button" data-roll="prev">前の4小節</button><button type="button" data-roll="next">次の4小節</button><button type="button" data-roll="up">高い音域</button><button type="button" data-roll="down">低い音域</button></div>
+<div class="roll-lanes"></div><div class="roll-grid" tabindex="0" aria-label="左右にスクロールできる譜面"></div>
+<div class="roll-tools"><label>追加先 <select class="roll-target"></select></label><button type="button" data-roll="add">音符を追加</button><button type="button" data-roll="undo">元に戻す</button><button type="button" data-roll="redo">やり直す</button></div>
+<div class="roll-tools"><button type="button" data-roll-edit data-roll="earlier">少し前へ</button><button type="button" data-roll-edit data-roll="later">少し後へ</button><button type="button" data-roll-edit data-roll="lower">半音下</button><button type="button" data-roll-edit data-roll="higher">半音上</button><button type="button" data-roll-edit data-roll="shorter">短く</button><button type="button" data-roll-edit data-roll="longer">長く</button><button type="button" data-roll-edit data-roll="delete">削除</button></div>
+<p role="status" aria-live="polite"></p>
+</details>
 <details id="note-editor">
 <summary>音符の編集</summary>
 <p>半音ずつ上下したり、不要な音を消したりできます。別パートへ移すときは、先に移動先を選んで対象の音の「移す」を押してください。移せるのは同じ試聴楽器・音量で、音が重ならないパートです。編集は試聴・コピー・保存に反映されます。この画面を開いている間は変更を元に戻せます。</p>

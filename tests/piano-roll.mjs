@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {makeRollHistory} from '../piano-roll-engine.js';
+const initial=['T120V12O5L8CRDRERF','T120V12O3L4CCGG','T120V12O4L4EGBA'].map((mml,index)=>({mml,index}));
+const h=makeRollHistory(initial,120), apply=(type,props={})=>h.apply({type,lane:0,index:0,...props});
+assert.deepEqual(h.notes[0],{lane:0,index:0,startTick:0,durationTicks:24,pitch:72,velocity:.8});
+const moved=apply('move',{startTick:12});assert.equal(h.notes[0].startTick,12);assert.deepEqual(moved.slice(1),initial.slice(1));
+assert.throws(()=>apply('resize',{durationTicks:48}),/重なり/);assert.deepEqual(h.voices,moved);
+apply('resize',{durationTicks:12});apply('delete');assert.equal(h.notes[0].pitch,74);
+h.undo();assert.equal(h.notes[0].pitch,72);assert.equal(h.notes[0].durationTicks,12);
+apply('add',{pitch:73,startTick:24,durationTicks:12,velocity:.6});assert.ok(h.notes.find(n=>n.pitch===73&&n.velocity===.6));assert.equal(h.canRedo,false);
+while(h.canUndo)h.undo();assert.deepEqual(h.voices,initial);assert.deepEqual(h.redo(),moved);
+const tiny=makeRollHistory(initial,120,{limit:9});assert.throws(()=>tiny.apply({type:'move',lane:0,index:0,startTick:12}),/文字/);assert.equal(tiny.canUndo,false);assert.deepEqual(tiny.voices,initial);
+const solo=makeRollHistory([{mml:'T120V12O5C4'}],120);assert.throws(()=>solo.apply({type:'delete',lane:0,index:0}),/最後/);
+console.log('PASS piano roll move/resize/delete/add/undo/redo, overlap and cap rollback');

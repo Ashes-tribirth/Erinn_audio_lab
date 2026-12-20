@@ -160,3 +160,8 @@ progress{display:block;height:8px;margin:9px 0;accent-color:var(--accent)}
  .voice{grid-template-columns:1fr 1fr}
  .voice button:last-of-type{grid-column:1/-1}
 }
+#piano-roll .roll-grid{overflow:auto;max-height:50vh;border:1px solid #4c5964;border-radius:8px;margin:.5rem 0}
+#piano-roll .roll-grid svg{display:block;min-width:760px;max-width:none}
+#piano-roll .roll-tools,#piano-roll .roll-lanes{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;margin:.5rem 0}
+#piano-roll [data-roll]{min-height:44px}
+#piano-roll [data-roll][aria-pressed=true]{outline:2px solid #b8fa5c}
