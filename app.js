@@ -22,7 +22,8 @@ import {regroupInWorker} from './rebalance-client.js';
 
 const compareEnabled=new URLSearchParams(location.search).get('compare')==='1';
 const compareSelect=el('compare-variant');
-let compareVariant='normal',compareRidge=null,compareFailure='';
+let compareVariant='normal',compareRidge=null,compareFailure='',comparePianoBase=null;
+const compareReferences=rows=>JSON.stringify(rows.map(v=>v.reference??v.mml));
 const compareTrace=compareEnabled?(window.__erinnComparison={transcriptions:0,analyses:0,variant:'normal'}):null;
 const compareSource=list=>list.length===1&&!/\.midi?$/i.test(list[0].name);
 const compareEligible=(mode,count)=>compareEnabled&&compareSource(files)&&el('method').value==='ai'&&mode==='normal'&&count===3&&!Number(el('tempo').value)&&!Number(el('source-tempo').value);
@@ -295,7 +296,13 @@ function render(){
 const pianoRoll=setupPianoRoll({
  panel:el('piano-roll'),
  read:()=>({blocked:!!(pages.length||originalScore||priorArrangement||!voices.some(v=>v.mml)),voices,bpm:Math.round(playBpm),parts:appliedParts,volumes:voices.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)}),
- commit:next=>{stop();scoreRevision++;editsByPart.clear();originalsBeforeMove.clear();voices=next;renderVoices();}
+ commit:next=>{
+  if(compareEnabled){
+   comparePianoBase??=compareReferences(voices);
+   if(compareReferences(next)===comparePianoBase)comparePianoBase=null;
+  }
+  stop();scoreRevision++;editsByPart.clear();originalsBeforeMove.clear();voices=next;renderVoices();
+ }
 });
 const editor=el('note-editor'), editPart=el('edit-part'), editRows=el('edit-rows'), movePart=el('edit-move-part');
 const editsByPart=new Map(), originalsBeforeMove=new Map();
@@ -314,7 +321,7 @@ for(const field of [bandMin,bandMax]){
 }
 const hasPitchEdits=()=>[...editsByPart.values()].some(p=>p.changes.size);
 const hasEdits=()=>originalsBeforeMove.size>0||hasPitchEdits();
-function clearNoteEdits(){pianoRoll.reset();editsByPart.clear();originalsBeforeMove.clear();longBandUndo=null;editPage=0;editor.open=false;editPart.replaceChildren();movePart.replaceChildren();band.open=false;bandMin.value=bandMax.value='';clearBand()}
+function clearNoteEdits(){if(compareEnabled)comparePianoBase=null;pianoRoll.reset();editsByPart.clear();originalsBeforeMove.clear();longBandUndo=null;editPage=0;editor.open=false;editPart.replaceChildren();movePart.replaceChildren();band.open=false;bandMin.value=bandMax.value='';clearBand()}
 function noteSource(index){
  if(!editsByPart.has(index)){
   const voice=voices[index], reference=voice.reference??voice.mml;
@@ -629,6 +636,7 @@ function setConverting(active){
 let converting=false;
 async function convert(){
  if(converting)return;
+ if(comparePianoBase)throw Error('ピアノロールの編集を保存し、元に戻してから、設定を反映してください。');
  if(hasEdits())throw Error('音符を編集した楽譜が表示されています。設定を反映し直すには「音符の編集」で編集を元に戻してください。');
  if(!files.length)throw Error('先に音源を選んでください。');
  const method=el('method').value;
@@ -815,6 +823,9 @@ el('rebalance').onclick=async()=>{
 el('keep-lead').addEventListener('change',()=>scoreRevision++);el('rhythm').addEventListener('change',()=>scoreRevision++);el('parts').addEventListener('change',()=>scoreRevision++);el('tempo').addEventListener('input',()=>scoreRevision++);el('source-tempo').addEventListener('input',()=>scoreRevision++);
 if(compareEnabled)compareSelect.onchange=async()=>{
  const next=compareSelect.value,prev=compareVariant;
+ if(comparePianoBase){
+  compareSelect.value=prev;status('ピアノロールの編集はそのままです。別の候補を見るには、保存してからピアノロールの「元に戻す」で編集前に戻してください。');return;
+ }
  if(converting||!compareEligible(el('density').value,Number(el('parts').value))||sourceKey!==el('method').value+':'+Number(el('sense').value)||hasEdits()){
   compareSelect.value=prev;status('編集を元に戻すか、現在の設定を反映してから、比較候補を選んでください。');return;
  }
