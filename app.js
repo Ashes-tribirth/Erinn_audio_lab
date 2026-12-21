@@ -1,6 +1,8 @@
+import {isolateDeclaredLead} from './lead-rest-trial.js';
+import {accentedHalf,meterRanking} from './tempo-meter.js';
 import {setupPianoRoll} from './piano-roll.js';
 import {editorPitchRange} from './pitch-range.js';
-import {losslessTempoCorrection,applyPlaybackTempo} from './tempo-correction.js';
+import {losslessTempoCorrection,losslessReencodeTempo,applyPlaybackTempo} from './tempo-correction.js';
 import {suppressGhosts} from './ghosts.js';
 import {compactScore} from './compact.js';
 import {energyBins,estimatePulse} from './pulse.js';
@@ -232,10 +234,21 @@ function render(){
    ?losslessTempoCorrection(arrange(bpm,bpm,beatTicks),bpm,pulse,count):null;
   nextScore=adjusted?.bpm===corrected.bpm?adjusted.voices:corrected.voices;
  }
- const inferred=corrected?.bpm??bpm;
+ const meterTarget=!corrected&&!override&&!manual&&audioOnly&&files.length===1&&mode==='normal'&&new URLSearchParams(location.search).get('tempoTrial')==='1'
+   ?accentedHalf(filtered.notes,envelope,bpm):null;
+ const metered=meterTarget?losslessReencodeTempo(nextScore,meterTarget,count):null;
+ if(metered)nextScore=metered.voices;
+ const inferred=metered?.bpm??corrected?.bpm??bpm;
+ if(new URLSearchParams(location.search).get('tempoTrial')==='1')window.tempoTrialTrace={bpm,pulse,meterTarget,metered:metered?.bpm??null,ranking:meterRanking(filtered.notes,envelope,bpm)};
  const playback=manual||inferred;
  if(tryTempoCorrection&&manual&&manual!==inferred)nextScore=applyPlaybackTempo(nextScore,Math.round(manual));
  removedGhosts=filtered.removed;
+ if(new URLSearchParams(location.search).get('leadRestTrial')==='1'&&audioOnly&&mode==='normal'&&el('method').value==='ai'){
+  const candidate=isolateDeclaredLead({notes:filtered.notes,files,count,bpm:inferred,playback:Math.round(playback),dynamic,spectral:false,rhythm,minMs,pitchRanges,arrangeScore});
+  if(candidate&&candidate[0].mml)nextScore=candidate;
+ }
+
+
  foldedCount=pitchRanges?nextScore.reduce((sum,v)=>sum+(v.folded??0),0):null;
  appliedMode=mode;arrangementBpm=inferred;playBpm=playback;appliedParts=count;appliedSourceTempo=override;
  clearPages();clearNoteEdits();voices=nextScore;renderVoices();

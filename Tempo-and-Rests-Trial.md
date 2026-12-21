@@ -1,0 +1,12 @@
+# Tempo and lead-rest trials (review only)
+
+Base: a83ab88. This branch is not a production deployment. No audio or score is included.
+
+Install and serve as usual: `npm ci`, `npm run build`, `python3 -m http.server 8080 --directory dist`. Open the corresponding localhost URL. The unchanged workflow is the control; reopen the page before changing query flags.
+
+- **Tempo:** `/?tempoTrial=1`. Single audio, standard arrangement, leave both tempo overrides empty. Compare the default URL, on the same file/settings. For review, `window.tempoTrialTrace` in the browser console shows the three candidate tempos, evidence and the applied value. The notation is changed only if the detected score's pitches, timings, durations, levels and leading/trailing time can be preserved. Metric ambiguity goes to no automatic edit. The first candidate applies only an independently supported half-tempo from a sufficiently stable fast estimate; double is recorded but not automatically selected. This is not a full beat tracker.
+- **Lead rests:** `/?leadRestTrial=1`. Use standard AI with at least two **synchronized** tracks including one clearly named `Lead Vocal.wav` and one or more distinct accompaniment tracks, for example `Accompaniment.wav`. Single mixed input is intentionally unchanged. This tests lane separation, not automatic source-separation or resynchronization. Leakage inside the lead file can still be transcribed; genuine lead audio is not rejected by a fixed pitch or amplitude cutoff.
+- Compare each flag independently with the default. For the tempo-only comparison, use the same input, compare displayed BPM and reconstruct MML times in seconds rather than comparing duration tokens. For lead-rest measurements, hold the arrangement BPM fixed across conditions and report pre-vocal/phrase-rest intrusions, one-to-one matches, note lengths, weak true notes and accompaniment gaps.
+- Source-level tempo controls: `node tests/tempo-meter.mjs`. Run `npm test` for the existing regression suite. Recheck the 2,400-character limit, playback and the piano roll before considering production.
+
+A manual offline source-separation diagnostic, if available, can turn one recording into a synchronized lead/accompaniment pair before running the second trial. That preparation is not part of this web app, is not proof that extracted stems are clean, and does not require sending a private recording anywhere.

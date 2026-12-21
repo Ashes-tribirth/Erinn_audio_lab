@@ -16,7 +16,11 @@ const timeline=mml=>mml?parseMML(mml+'O4C1'):[];
 // the alternative changes sound, original rests, or pasteability.
 export function losslessTempoCorrection(score,noteBpm,pulseBpm,count){
   const bpm=octaveCandidate(noteBpm,pulseBpm);
-  if(bpm===null)return null;
+  return bpm===null?null:losslessReencodeTempo(score,bpm,count);
+}
+
+export function losslessReencodeTempo(score,bpm,count){
+  if(!Number.isInteger(bpm)||bpm<32||bpm>255)return null;
   try{
     const {voices,moved}=rebalanceScore(score,bpm,count,Array(count).fill('fixed'),Infinity);
     const before=score.slice(0,count),after=voices.slice(0,count);
