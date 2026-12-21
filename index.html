@@ -35,6 +35,7 @@
   <span class="drop-title">曲を選ぶ</span><span class="file-types" id="source-selection" aria-live="polite">MP3 / WAV / MIDI</span>
   <input type="file" id="files" aria-label="曲を選ぶ" aria-describedby="source-hint" accept=".mp3,.wav,.mid,.midi,audio/*" multiple>
 </label>
+<p class="source-hint" id="score-compare-nav"><a id="open-score-compare" href="./?compare=1">拍と旋律を比較するモードへ</a><a id="leave-score-compare" hidden href="./">通常の変換に戻る</a></p>
 <div id="original"></div>
 <p class="source-hint" id="source-hint">ステムは曲の開始位置をそろえて、まとめて選んでください。</p>
 <div class="local-note"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><rect x="4.5" y="9" width="11" height="7" rx="1.5" stroke="currentColor" stroke-width="1.4"/><path d="M7 9V6a3 3 0 1 1 6 0v3" stroke="currentColor" stroke-width="1.4"/></svg>音源は端末内で処理します</div>
@@ -118,6 +119,17 @@
 <button hidden id="forget">保存データを削除</button>
 <span id="saved" role="status"></span></div>
 <section class="panel result-panel" id="result" hidden><div class="panel-heading"><span class="step-no" aria-hidden="true">03</span><h2>演奏用の楽譜</h2></div>
+<fieldset id="compare-panel" hidden>
+<legend>拍と旋律を比較</legend>
+<label for="compare-variant">試聴・保存する譜面</label>
+<select id="compare-variant" aria-describedby="compare-detail">
+<option value="normal">通常（変更なし）</option>
+<option value="half">拍を半分のBPMで書く</option>
+<option value="melody">旋律抽出のみ</option>
+<option value="both">拍を半分のBPMで書く＋旋律抽出</option>
+</select>
+<p id="compare-detail" role="status"></p>
+</fieldset>
 <p id="summary"></p>
 <p id="fold-summary" hidden></p>
 <details id="ghost-review" hidden><summary id="ghost-count"></summary><p>音を戻しても、採譜はやり直しません。</p><div id="ghost-rows"></div></details>
@@ -192,6 +204,6 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261221-transcription-settings"></script>
+<script defer id="app-script" src="./app.js?v=20261222-score-compare"></script>
 </html>
 
