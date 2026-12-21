@@ -1,3 +1,5 @@
+import {ensemble} from './ensemble.js';
+import {exchange} from './exchange.js';
 import {foldPitch} from './pitch-range.js';
 import {tidyRhythm,trimReleaseBleed,joinWeakTails} from './quantize.js';
 // Common timebase supports both 64th notes and 48th-note triplets.
@@ -144,7 +146,7 @@ function melodyIndex(pending,previous,groups) {
   return best;
 }
 
-function distribute(notes,bpm,players,grid,boundaries=null,smooth=false,keepLead=false) {
+function distribute(notes,bpm,players,grid,boundaries=null,smooth=false,keepLead=false,locked=false) {
   const voices=players.flatMap((p,player)=>Array.from({length:p.polyphony},(_,index)=>({
     player,index,low:p.low??28,high:p.high??101,volume:p.volume??12,events:[]
   })));
@@ -209,6 +211,7 @@ function distribute(notes,bpm,players,grid,boundaries=null,smooth=false,keepLead
       const n=ordered[rank]; let chosen=null, highScore=-Infinity;
       for(const v of voices) {
         if(occupied.has(v)) continue;
+        if(locked && (n.track==='lead:ensemble')!==(v.index===0))continue;
         const pitch=n.pitch;
         if(pitches.has(pitch)) continue;
         const past=v.events.at(-1), busy=past && past.end>start;
@@ -236,7 +239,7 @@ function distribute(notes,bpm,players,grid,boundaries=null,smooth=false,keepLead
           n.sourceEnd-n.sourceStart>=.18&&Math.abs(n.pitch-past.pitch)<=5&&
           n.velocity>=.82&&n.strength>=past.strength*.65&&shortened>=3&&shortened!==5;
         // Sustain the high and low registers against inner moving accompaniment.
-        if(busy && !handoff && !(isLead(n.track) && !isLead(past.track)) && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
+        if(busy && !(locked&&n.track==='lead:ensemble') && !handoff && !(isLead(n.track) && !isLead(past.track)) && !((rank===0 && pitch>=past.pitch) || (rank===1 && pitch<=past.pitch))) continue;
         const reserve=role===0 && !isLead(n.track) && n.end>entrances[cursor];
         const target=separateBass && isBass(n.track)?1:rank;
         const continuity=musical && past && start-past.end<Q;
@@ -435,7 +438,11 @@ function thinAccompaniment(voices){
 }
 
 // Generate one score with six fixed fields. Preserve full data if a field exceeds the limit.
-export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false,keepLead=false,rhythmBeatTicks=Q,pitchRanges=null) {
+export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, density='normal', minMs=0,dynamic=false,spectral=false,rhythm='faithful',audioOnly=false,keepLead=false,rhythmBeatTicks=Q,pitchRanges=null,roleTrial=false) {
+  const trial=roleTrial&&audioOnly&&partCount===3&&density==='normal'&&!keepLead&&new Set(notes.map(n=>n.track)).size===1;
+  const classified=trial?ensemble(notes):notes;
+  const locked=classified!==notes;
+  notes=classified;
   if (!Number.isFinite(sourceBpm) || sourceBpm <= 0 || !Number.isFinite(playBpm) || playBpm < 1) throw Error('テンポを正の数で指定してください。');
   if (!Number.isInteger(partCount) || partCount<1 || partCount>6) throw Error('使用パート数は1〜6で指定してください。');
   if (notes.some(note=>note.pitch<(pitchRanges?0:12) || note.pitch>127)) throw Error('音域外の音が含まれています。音程を変えずにMMLへ変換できません。');
@@ -448,8 +455,9 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, d
   let low=Infinity,high=-Infinity;
   if(audioOnly&&keepLead)for(const n of notes){low=Math.min(low,n.pitch);high=Math.max(high,n.pitch)}
   const supportedLead=audioOnly&&keepLead&&partCount>1&&high-low>=19;
-  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries,spectral && density==='clear' && partCount===3,supportedLead);
+  const voices=distribute(notes,sourceBpm,[{polyphony:partCount,volume:12,low:28,high:101}],grid,boundaries,spectral && density==='clear' && partCount===3,supportedLead,locked);
   tidyRhythm(voices,rhythm,rhythm==='standard'?rhythmBeatTicks:Q);
+  if(trial&&!locked)exchange(voices.map(v=>v.events));
   if(density==='clear')thinAccompaniment(voices);
   // Apply after allocation to keep the melody and all retained onsets intact.
   if(minMs>0)for(const v of voices.slice(1)){
