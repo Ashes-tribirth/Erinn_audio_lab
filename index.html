@@ -118,6 +118,17 @@
 <button hidden id="forget">保存データを削除</button>
 <span id="saved" role="status"></span></div>
 <section class="panel result-panel" id="result" hidden><div class="panel-heading"><span class="step-no" aria-hidden="true">03</span><h2>演奏用の楽譜</h2></div>
+<fieldset id="compare-panel" hidden>
+<legend>比較用プレビュー（本番とは別）</legend>
+<label for="compare-variant">試聴・保存する譜面</label>
+<select id="compare-variant" aria-describedby="compare-detail">
+<option value="normal">通常（現行と同じ）</option>
+<option value="half">半分テンポで再編曲</option>
+<option value="melody">旋律抽出のみ</option>
+<option value="both">半分テンポ＋旋律抽出</option>
+</select>
+<p id="compare-detail" role="status"></p>
+</fieldset>
 <p id="summary"></p>
 <p id="fold-summary" hidden></p>
 <details id="ghost-review" hidden><summary id="ghost-count"></summary><p>音を戻しても、採譜はやり直しません。</p><div id="ghost-rows"></div></details>
@@ -192,6 +203,6 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261221-transcription-settings"></script>
+<script defer id="app-script" src="./app.js?v=20261222-fourway-preview"></script>
 </html>
 
