@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {editVoice,parseMML} from '../arrange.js';
+import {separateLowBacking} from '../lead-lowbed.js';
+const note=(pitch,i)=>({pitch,start:i*.5,duration:.5,velocity:.8});
+const v=(pitches,index)=>({index,mml:editVoice('',120,new Map(),pitches.flatMap((p,i)=>p==null?[]:[note(p,i)]),pitches.length*.5).mml});
+const score=[v([72,53,74,75],0),v([50,73,51,52],1)];
+const actual=separateLowBacking(score,120,2);
+assert.deepEqual(parseMML(actual[0].mml).map(n=>n.pitch),[72,73,74,75]);
+const match=score=>score.flatMap(v=>parseMML(v.mml).map(n=>[n.pitch,n.start,n.duration,n.velocity].join('/'))).sort();
+assert.deepEqual(match(actual),match(score));
+const crossing=[v([60,62,64,58,57,55,59,60,62],0),v([70,72,72,72,72,72,72,72,72],1)];
+assert.equal(separateLowBacking(crossing,120,2),crossing);
+const noAnchors=[v([53,60,62,63],0),v([61,50,51,52],1)];
+assert.equal(separateLowBacking(noAnchors,120,2),noAnchors);
+console.log('PASS two-sided improvement, conservation, crossing low melody and missing anchor');

@@ -1,3 +1,4 @@
+import {separateLowBacking} from './lead-lowbed.js';
 import {setupPianoRoll} from './piano-roll.js';
 import {editorPitchRange} from './pitch-range.js';
 import {losslessTempoCorrection,applyPlaybackTempo} from './tempo-correction.js';
@@ -236,6 +237,7 @@ function render(){
  const playback=manual||inferred;
  if(tryTempoCorrection&&manual&&manual!==inferred)nextScore=applyPlaybackTempo(nextScore,Math.round(manual));
  removedGhosts=filtered.removed;
+ if(files.length===1&&audioOnly&&mode==='normal'&&count>1&&el('method').value==='ai')nextScore=separateLowBacking(nextScore,Math.round(playback),count);
  foldedCount=pitchRanges?nextScore.reduce((sum,v)=>sum+(v.folded??0),0):null;
  appliedMode=mode;arrangementBpm=inferred;playBpm=playback;appliedParts=count;appliedSourceTempo=override;
  clearPages();clearNoteEdits();voices=nextScore;renderVoices();
