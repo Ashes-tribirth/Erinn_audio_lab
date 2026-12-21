@@ -239,7 +239,7 @@ function render(){
  const metered=meterTarget?losslessReencodeTempo(nextScore,meterTarget,count):null;
  if(metered)nextScore=metered.voices;
  const inferred=metered?.bpm??corrected?.bpm??bpm;
- if(new URLSearchParams(location.search).get('tempoTrial')==='1')window.tempoTrialTrace={bpm,pulse,meterTarget,metered:metered?.bpm??null,ranking:meterRanking(filtered.notes,envelope,bpm)};
+ if(new URLSearchParams(location.search).get('tempoTrial')==='1')window.tempoTrialTrace={bpm,pulse,meterTarget,stage:metered?'applied':meterTarget?'lossless-reencode-rejected':'no-target-or-ineligible',metered:metered?.bpm??null,ranking:meterRanking(filtered.notes,envelope,bpm)};
  const playback=manual||inferred;
  if(tryTempoCorrection&&manual&&manual!==inferred)nextScore=applyPlaybackTempo(nextScore,Math.round(manual));
  removedGhosts=filtered.removed;
@@ -815,4 +815,3 @@ if(readDraft())restore.hidden=forget.hidden=false;
 
 const bootstrap=window.__erinnBootstrap;
 if(bootstrap){bootstrap.ready=true;el('retry-app').hidden=true;const pending=bootstrap.files;bootstrap.files=null;if(pending&&pending.length)choose(pending).catch(e=>status(e.message));else status(interrupted?'前回の精密採譜は中断されました。音源を選び直し、使う採譜方法を確認してから変換してください。'+(interruptedPhase?'（最後に確認した工程：'+interruptedPhase+'）':''):'音源を選んでください。')}
-
