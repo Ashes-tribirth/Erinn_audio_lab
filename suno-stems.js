@@ -1,3 +1,4 @@
+import {filterSunoEnergy} from './suno-energy.js';
 import {arrangeScore,estimateBpm,parseMML} from './arrange.js';
 import {estimatePulse} from './pulse.js';
 
@@ -100,13 +101,15 @@ export const sunoTempo=(plan,stemInfo)=>sunoTempoDetails(plan,stemInfo).bpm;
 // Each selected stem is encoded separately in a monophonic lane. No other
 // stem can fill a gap, change a fixed role, or collapse a unison across lanes.
 export function arrangeSunoStems(plan,stemInfo,sourceBpm,playingBpm,options={}){
- let input=0,emitted=0;
+ let input=0,emitted=0,energyExcluded=0;
  const counts=[];
  const voices=plan.slots.map((stem,index)=>{
   const source=stem?stemInfo.get(stem.index)?.notes??[]:[];
   input+=source.length;
   const pitched=!isDrum(stem?.role);
-  const chosen=options.minMs&&index>=3?source.filter(n=>n.duration*1000>=options.minMs):source;
+  const gated=pitched?filterSunoEnergy(source,stemInfo.get(stem?.index)?.bins):{notes:source,removed:[]};
+  energyExcluded+=gated.removed.length;
+  const chosen=options.minMs&&index>=3?gated.notes.filter(n=>n.duration*1000>=options.minMs):gated.notes;
   const base=chosen.length
    ?arrangeScore(chosen.map(n=>({...n,track:undefined})),sourceBpm,playingBpm,1,'normal',0,options.dynamic??true,
       false,options.rhythm??'standard',true,false,48,pitched&&options.ranges?[options.ranges[index]]:null)[0]
@@ -115,5 +118,5 @@ export function arrangeSunoStems(plan,stemInfo,sourceBpm,playingBpm,options={}){
   counts.push(count);emitted+=count;
   return {...base,index};
  });
- return {voices,input,emitted,counts};
+ return {voices,input,emitted,counts,energyExcluded};
 }

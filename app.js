@@ -251,7 +251,7 @@ function render(){
     rhythm:el('rhythm').value,ranges,minMs:Number(el('min-note').value)});
   if(!out.emitted)throw Error('割り当てたステムから演奏できる音符を検出できませんでした。');
   const durations=sunoInputPlan.slots.flatMap(s=>s?[sunoSourceInfo.get(s.index)?.seconds]:[]).filter(Number.isFinite);
-  appliedSunoRoles=roles;sunoStats={input:out.input,emitted:out.emitted,omitted:sunoInputPlan.omitted.length,unassigned:roles.filter(r=>!r).length,empty:out.counts.filter(n=>n===0).length,durations};
+  appliedSunoRoles=roles;sunoStats={input:out.input,energyExcluded:out.energyExcluded,emitted:out.emitted,omitted:sunoInputPlan.omitted.length,unassigned:roles.filter(r=>!r).length,empty:out.counts.filter(n=>n===0).length,durations};
   removedGhosts=[];foldedCount=ranges?out.voices.reduce((n,v)=>n+(v.folded??0),0):null;
   appliedMode='suno';arrangementBpm=bpm;playBpm=playing;appliedParts=6;appliedSourceTempo=override;
   clearPages();clearNoteEdits();voices=out.voices;renderVoices();return;
@@ -590,7 +590,7 @@ function renderVoices(persistChanges=true){
     (max-min>.12?'。音源の長さが異なります。開始位置の自動調整はしていません。':'。開始位置は自動調整していません。')+
     (!appliedSourceTempo&&sunoTempoGuess?.alternate?' 拍の候補は '+arrangementBpm+' と '+sunoTempoGuess.alternate+' BPM。元音源のBPMが分かる場合は採譜テンポを手入力してください。':'');
  }
- el('summary').textContent=sunoStats?'Sunoステム方式（変換時） ／ 検出 '+sunoStats.input+'音・MML '+sunoStats.emitted+'音 ／ 対象外 '+sunoStats.omitted+'本・空欄 '+sunoStats.empty+'枠（未割り当て '+sunoStats.unassigned+'枠）'+(appliedSourceTempo?' ／ 採譜（手入力） ':' ／ ステムから推定 ')+arrangementBpm+' BPM ／ 演奏 '+Math.round(playBpm)+' BPM':!notes.length?'復元した楽譜 ／ '+playBpm+' BPM':(appliedMode==='compact'?'全曲優先 ／ ':'')+(notes.length-removedGhosts.length)+'音を採譜'+(removedGhosts.length?'（検出 '+notes.length+'音・除外 '+removedGhosts.length+'音）':'')+(appliedSourceTempo?' ／ 採譜（手入力） ':' ／ 推定 ')+arrangementBpm+' BPM ／ 演奏 '+Math.round(playBpm)+' BPM';
+ el('summary').textContent=sunoStats?'Sunoステム方式（変換時） ／ 検出 '+sunoStats.input+'音・弱い信号で除外 '+sunoStats.energyExcluded+'音・MML '+sunoStats.emitted+'音 ／ 対象外 '+sunoStats.omitted+'本・空欄 '+sunoStats.empty+'枠（未割り当て '+sunoStats.unassigned+'枠）'+(appliedSourceTempo?' ／ 採譜（手入力） ':' ／ ステムから推定 ')+arrangementBpm+' BPM ／ 演奏 '+Math.round(playBpm)+' BPM':!notes.length?'復元した楽譜 ／ '+playBpm+' BPM':(appliedMode==='compact'?'全曲優先 ／ ':'')+(notes.length-removedGhosts.length)+'音を採譜'+(removedGhosts.length?'（検出 '+notes.length+'音・除外 '+removedGhosts.length+'音）':'')+(appliedSourceTempo?' ／ 採譜（手入力） ':' ／ 推定 ')+arrangementBpm+' BPM ／ 演奏 '+Math.round(playBpm)+' BPM';
  let tooLong=false,rangeProblem=false;
  for(const voice of voices.slice(0,appliedParts)){
   const box=dom('div');box.className='voice';
