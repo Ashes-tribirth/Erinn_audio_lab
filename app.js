@@ -1,3 +1,4 @@
+import {inspectBass,sustainBass} from './sustain.js';
 import {pickRidge} from './ridge-compare.js';
 import {setupPianoRoll} from './piano-roll.js';
 import {editorPitchRange} from './pitch-range.js';
@@ -106,6 +107,7 @@ function updateModeHint(){
  if(help.hidden)help.open=false;else if(help.open)refreshTempoTrials();
  el('compact-hint').hidden=!compact;el('rhythm').disabled=compact;
  el('keep-lead').disabled=!canPreferLead();
+ el('sustain-bass').disabled=!canSuppressGhosts();
  el('suppress-ghosts').disabled=!canSuppressGhosts();
 }
 el('density').onchange=updateModeHint;
@@ -255,6 +257,7 @@ function render(){
  const rhythm=el('rhythm').value;
  const pitchRanges=el('fold-range').checked?Array.from({length:count},(_,i)=>editorPitchRange(voiceInstruments.get(voiceKey(0,i))??defaultInstrument)):null;
  const filtered=suppressGhosts(notes,canSuppressGhosts()&&el('suppress-ghosts').checked,restoredGhosts);
+ if(canSuppressGhosts()&&el('sustain-bass').checked)filtered.notes=sustainBass(filtered.notes);
  const arrange=(base,perform,gridBeatTicks)=>arrangeScore(filtered.notes,base,perform,count,mode,minMs,dynamic,el('method').value==='spectral',rhythm,audioOnly,canPreferLead()&&el('keep-lead').checked,gridBeatTicks,pitchRanges);
  let nextScore=mode==='compact'
    ?compactScore(filtered.notes,bpm,Math.round(tempo),count,envelope,dynamic,minMs,pitchRanges)
@@ -630,7 +633,7 @@ function renderVoices(persistChanges=true){
  status(tooLong?'2,400文字を超えているパートがあります。':rangeProblem?'楽譜ができました。一部の音はゲーム内で高さが変わる場合があります。':'楽譜ができました。');
 }
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
-const conversionControls=['files','rebuild','method','sense','restore','parts','tempo','source-tempo','rhythm','density','dynamics','keep-lead','suppress-ghosts','fold-range','min-note','all-instruments','play'];
+const conversionControls=['files','rebuild','method','sense','restore','parts','tempo','source-tempo','rhythm','density','dynamics','keep-lead','sustain-bass','suppress-ghosts','fold-range','min-note','all-instruments','play'];
 function setConverting(active){
  for(const id of conversionControls)el(id).disabled=active;
  if(!active)updateModeHint();
@@ -754,7 +757,9 @@ async function convertAttempt(method,sensitivity,list){
     }
    }
    const track=audioTrack(f.name,list.length);
-   for(const n of found)pending.push({...n,track});
+   const tagged=found.map(n=>({...n,track}));
+   if(method==='ai'&&list.length===1)inspectBass(tagged,mono,sampleRate);
+   for(const n of tagged)pending.push(n);
   }
   cancelButton.hidden=switchButton.hidden=true;
   if(!pending.length)throw Error(!hasAudio
