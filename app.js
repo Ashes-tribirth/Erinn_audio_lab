@@ -1,3 +1,5 @@
+import {compose} from './backing.js';
+import {measure,describe} from './backing-report.js';
 import {inspectBass,sustainBass} from './sustain.js';
 import {pickRidge} from './ridge-compare.js';
 import {setupPianoRoll} from './piano-roll.js';
@@ -30,12 +32,15 @@ const compareReferences=rows=>JSON.stringify(rows.map(v=>v.reference??v.mml));
 const compareTrace=compareEnabled?(window.__erinnComparison={transcriptions:0,analyses:0,variant:'normal'}):null;
 const compareSource=list=>list.length===1&&!/\.midi?$/i.test(list[0].name);
 const compareEligible=(mode,count)=>compareEnabled&&compareSource(files)&&el('method').value==='ai'&&mode==='normal'&&count===3&&!Number(el('tempo').value)&&!Number(el('source-tempo').value);
+const backingEnabled=compareEnabled&&new URLSearchParams(location.search).get('backing')==='1';
+let backingStage=null;
+if(backingEnabled)compareSelect.add(new Option('拍を半分＋旋律抽出＋原音から伴奏（試験）','backing'));
 function prepareRidge(mono,rate){
  return new Promise((resolve,reject)=>{
-  const worker=new Worker(new URL('./ridge-compare-worker.js',location.href),{type:'module'});
+  const worker=new Worker(new URL(backingEnabled?'./backing-worker.js':'./ridge-compare-worker.js',location.href),{type:'module'});
   const finish=(fn,x)=>{clearTimeout(timer);worker.terminate();fn(x)};
   const timer=setTimeout(()=>finish(reject,Error('旋律解析の時間上限に達しました。')),90000);
-  worker.onmessage=({data})=>data.error?finish(reject,Error(data.error)):finish(resolve,data.path);
+  worker.onmessage=({data})=>data.error?finish(reject,Error(data.error)):finish(resolve,data);
   worker.onerror=()=>finish(reject,Error('旋律解析を開始できませんでした。'));
   try{worker.postMessage({mono,rate},[mono.buffer])}catch(e){finish(reject,e)}
  });
@@ -52,6 +57,7 @@ function compareStatus(ok,normal,half,parts){
  compareSelect.options[1].disabled=half<32;
  compareSelect.options[2].disabled=!parts?.lead.length;
  compareSelect.options[3].disabled=half<32||!parts?.lead.length;
+ if(backingEnabled)compareSelect.options[4].disabled=compareSelect.options[3].disabled||!compareRidge?.rows;
  el('compare-detail').textContent=ok?
   `通常 ${normal} BPM ／ 半分 ${half<32?'指定範囲外':half+' BPM'}。半分のBPMは演奏速度を半分にする指定ではありません。譜面を作り直すので、音の長さや休符が変わることがあります。自動では切り替えません。編集内容は切り替え前に保存してください。`+
   (parts?.lead.length?'':(compareFailure||'この素材では旋律候補を特定できませんでした。')) :
@@ -238,6 +244,16 @@ el('trim-score').onclick=()=>splitForGame();
 async function renderConversion(){
  render();
  if(appliedMode==='normal'&&voices.some(v=>v.mml.length>2400))await splitForGame(true);
+ if(backingEnabled){
+  const report=el('backing-report');
+  report.textContent='';
+  if(appliedParts===3&&compareSource(files)&&el('method').value==='ai'){
+   const metrics=measure(originalScore??voices,pages,Math.round(playBpm),[0,1,2].map(i=>voiceVolumes.get(voiceKey(0,i))??12));
+   const stage=compareVariant==='backing'?backingStage:null;
+   Object.assign(compareTrace,{metrics,stage});
+   report.textContent=describe(metrics,stage);
+  }
+ }
  el('rebuild').textContent='設定を反映';
 }
 function render(){
@@ -275,8 +291,8 @@ function render(){
  let inferred=corrected?.bpm??bpm;
  if(compareEnabled){
   const ok=compareEligible(mode,count),normal=inferred,half=Math.round(normal/2);
-  const parts=ok&&compareRidge?pickRidge(filtered.notes,compareRidge):null;
-  const useHalf=['half','both'].includes(compareVariant),useRidge=['melody','both'].includes(compareVariant);
+  const parts=ok&&compareRidge?pickRidge(filtered.notes,compareRidge.path):null;
+  const useHalf=['half','both','backing'].includes(compareVariant),useRidge=['melody','both','backing'].includes(compareVariant);
   if(!ok||(useHalf&&half<32)||(useRidge&&!parts?.lead.length))compareVariant='normal';
   else if(compareVariant!=='normal'){
    inferred=useHalf?half:normal;
@@ -284,7 +300,14 @@ function render(){
     // Same one melody + two backing voices as the offline experiment, but use
     // this session's identical filter, quantization and expression choices.
     const renderRidge=(events,n,ranges)=>arrangeScore(events,inferred,inferred,n,mode,minMs,dynamic,false,rhythm,true,false,undefined,ranges).slice(0,n);
-    nextScore=[...renderRidge(parts.lead,1,pitchRanges?.slice(0,1)),...renderRidge(parts.back,2,pitchRanges?.slice(1,3)),...nextScore.slice(3)].map((v,index)=>({...v,index}));
+    const melody=renderRidge(parts.lead,1,pitchRanges?.slice(0,1));
+    let backing;
+    if(compareVariant==='backing'){
+     const {lines,stats}=compose(compareRidge.rows,parseMML(melody[0].mml),inferred);
+     backingStage={...stats,guide:lines[1].length};
+     backing=lines.map((line,i)=>arrangeScore(line,inferred,inferred,1,'normal',0,dynamic,false,'faithful',false,false,48,pitchRanges?.slice(i+1,i+2))[0]);
+    }else backing=renderRidge(parts.back,2,pitchRanges?.slice(1,3));
+    nextScore=[...melody,...backing,...nextScore.slice(3)].map((v,index)=>({...v,index}));
    }else nextScore=arrange(inferred,inferred);
    if(!nextScore.some(v=>v.mml))throw Error('この候補では演奏できる音がありません。');
   }

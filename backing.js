@@ -1,0 +1,85 @@
+// Independent of the transcription model. Measure a tapered 240 ms window
+// every 100 ms, decimating with a box filter. Retain only note-band energy.
+export function spectrum(x,rate){
+ const stride=Math.max(1,Math.floor(rate/4500)),sr=rate/stride,n=Math.round(sr*.24);
+ const win=Float32Array.from({length:n},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/n));
+ const coeff=Float64Array.from({length:49},(_,i)=>2*Math.cos(2*Math.PI*440*2**((i+28-69)/12)/sr));
+ const y=new Float32Array(n),rows=[];
+ for(let k=0;k*rate<x.length*10;k++){
+  let p=Math.round((k*.1+.05)*rate)-Math.floor(n/2)*stride;
+  for(let i=0;i<n;i++){
+   let a=0;
+   for(let j=0;j<stride;j++)a+=x[p++]||0;
+   y[i]=a*win[i]/stride;
+  }
+  rows.push(Float32Array.from(coeff,c=>{
+   let a=0,b=0;
+   for(let i=0;i<n;i++){const t=y[i]+c*a-b;b=a;a=t}
+   return Math.sqrt(Math.max(0,a*a+b*b-c*a*b))/n;
+  }));
+ }
+ return rows;
+}
+
+// A phrase ends at a gap of at least half a beat. Do not restart
+// accompaniment inside a shorter breath either.
+export function compose(rows,lead,bpm){
+ const beat=60/bpm,lines=[[],[]],phrases=[];
+ const stats={phrases:0,frames:rows.length,bass:0,chords:0,skipped:0};
+ for(const note of lead){
+  const end=note.start+note.duration,last=phrases.at(-1);
+  if(!last||note.start-last.end>=beat*.5-.001)phrases.push({start:note.start,end,notes:[note]});
+  else {last.end=end;last.notes.push(note)}
+ }
+ stats.phrases=phrases.length;
+ let peak=0;
+ for(const row of rows)for(const a of row)peak=Math.max(peak,a);
+ for(const phrase of phrases){
+  let previous=55,idx=0;
+  while(idx<phrase.notes.length){
+   const active=phrase.notes[idx++],start=active.start;
+   let stop=active.start+active.duration;
+   while(idx<phrase.notes.length&&phrase.notes[idx].start<start+beat-.001){
+    const next=phrase.notes[idx++];stop=next.start+next.duration;
+   }
+   if(stop-start<beat*.45){stats.skipped++;continue}
+   const bands=new Float64Array(49),pc=new Float64Array(12);
+   let count=0;
+   for(let i=Math.round(start*10);i<Math.round(stop*10)&&i<rows.length;i++){
+    count++;
+    for(let j=0;j<49;j++)bands[j]+=rows[i][j];
+   }
+   const max=Math.max(...bands);
+   if(!count||max<=peak*count*.015){stats.skipped++;continue}
+   let bass=null,best=max*.14;
+   for(let j=0;j<49;j++){
+    const p=j+28,a=bands[j];
+    if(a<(bands[j-1]||0)||a<(bands[j+1]||0))continue;
+    if(p<=52&&p<active.pitch-4&&a>best){bass=p;best=a}
+    if(p!==active.pitch)pc[p%12]+=a;
+   }
+   if(bass===null){stats.skipped++;continue}
+   stats.bass++;
+   const emit=(line,pitch,velocity)=>lines[line].push({start,duration:stop-start,pitch,velocity});
+   emit(0,bass,.52);
+   // Triads including the observed bass, allowing inversions.
+   let chord=null,score=0;
+   for(let root=0;root<12;root++)for(const third of [3,4]){
+    const tones=[root,(root+third)%12,(root+7)%12];
+    if(!tones.includes(bass%12)||tones.some(p=>pc[p]<max*.08))continue;
+    const value=tones.reduce((s,p)=>s+pc[p],0);
+    if(value>score){score=value;chord=tones}
+   }
+   if(!chord)continue;
+   stats.chords++;
+   let tone=null,cost=Infinity;
+   for(let p=Math.max(48,bass+4);p<Math.min(68,active.pitch-2);p++){
+    if(!chord.includes(p%12)||p%12===bass%12||p%12===active.pitch%12)continue;
+    const d=Math.abs(p-previous)+.2*Math.abs(p-56)-pc[p%12]/max;
+    if(d<cost){cost=d;tone=p}
+   }
+   if(tone!==null){emit(1,tone,.38);previous=tone}
+  }
+ }
+ return {lines,stats};
+}
