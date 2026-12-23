@@ -302,7 +302,7 @@ try{
   await trial.setInputFiles('#files',{name:'single.wav',mimeType:'audio/wav',buffer:bytes});
   await trial.locator('#original audio').waitFor({state:'attached'});
   await trial.click('#rebuild');
-  await trial.waitForFunction(()=>window.__erinnComparison?.metrics,undefined,{timeout:45000});
+  await trial.locator('#backing-report').filter({hasText:'変換時の集計'}).waitFor({timeout:45000});
   const read=()=>trial.locator('#voices textarea').evaluateAll(xs=>xs.map(x=>x.value));
   const initial=await read();
   console.log('Backing default A',await trial.innerText('#summary'),initial.map(x=>x.length));
@@ -311,7 +311,8 @@ try{
   let melody;
   for(const variant of ['both','backing','normal']){
    await trial.selectOption('#compare-variant',variant);
-   await trial.waitForFunction(v=>window.__erinnComparison.variant===v&&!document.querySelector('#compare-variant').disabled,variant);
+   await trial.locator("#compare-variant:enabled").waitFor();
+   assert.equal(await trial.locator("#compare-variant").inputValue(),variant);
    const current=await read();
    if(variant==='both')melody=current[0];
    if(variant==='backing'){
