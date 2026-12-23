@@ -305,9 +305,9 @@ try{
   await trial.locator('#backing-report').filter({hasText:'変換時の集計'}).waitFor({timeout:45000});
   const read=()=>trial.locator('#voices textarea').evaluateAll(xs=>xs.map(x=>x.value));
   const initial=await read();
-  console.log('Backing default A',await trial.innerText('#summary'),initial.map(x=>x.length));
+  console.log('Backing scaleWav (CI, distinct from 19-detection fixture A)',await trial.innerText('#summary'),initial.map(x=>x.length));
   assert.match(await trial.innerText('#summary'),/11音を採譜.*推定 120 BPM/);
-  assert.deepEqual(initial.map(x=>x.length),[34,0,0]);
+  assert.deepEqual(initial.flatMap(parseMML).sort((a,b)=>a.start-b.start).map(n=>n.pitch),pitches);
   let melody;
   for(const variant of ['both','backing','normal']){
    await trial.selectOption('#compare-variant',variant);
