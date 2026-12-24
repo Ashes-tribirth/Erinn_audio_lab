@@ -14,9 +14,35 @@ assert.equal(lead6(seq,120,cache).length,5);
 assert.equal(lead6(seq,90,cache).length,5);
 const gap=[note(69,0),note(71,1.5),...Array.from({length:5},(_,i)=>note(39,i*.4,.35))];
 assert.deepEqual(lead6(gap,120).map(n=>n.pitch),[69,71]);
-import {prepareEnsemble,ensemble6} from '../ensemble6.js';
-import {parseMML} from '../arrange.js';
-const clean=prepareEnsemble(low,null,22050);
-assert.ok(clean.solo);
-assert.deepEqual(parseMML(ensemble6(clean,121)[0]).map(n=>n.pitch),low.map(n=>n.pitch));
-assert.equal(prepareEnsemble(gap,null,22050).solo,false);
+import {prepareEnsemble,ensemble6,ordinarySolo} from '../ensemble6.js';
+import {arrangeScore,parseMML} from '../arrange.js';
+const normal=(notes,bpm=120,play=bpm)=>arrangeScore(notes,bpm,play,3,'normal',0,false,false,'faithful',true,false);
+const solo=(notes,bpm=120,play=bpm)=>ordinarySolo(notes,()=>normal(notes,bpm,play));
+for(const [notes,count] of [[low,12],[weak,3],[seq,5]]){
+ const score=solo(notes,121,120);
+ assert.ok(score);
+ assert.equal(parseMML(score[0].mml).length,count);
+ assert.equal(score[0].mml,normal(notes,121,120)[0].mml);
+ assert.ok(score.slice(1).every(v=>!v.mml));
+}
+assert.equal(solo(gap),null);
+const prepared=prepareEnsemble(gap,null,22050);
+assert.deepEqual(lead6(prepared.raw,120,prepared.evidence).map(n=>n.pitch),[69,71]);
+const close=[note(60,0,.125),note(64,.125,.125),note(60,.25,.05),note(64,.31,.05)];
+assert.equal(parseMML(solo(close)[0].mml).length,4,'ordinary grid does not collapse close independent attacks');
+const overlap=[note(60,0,.5),note(64,.42,.25)];
+assert.deepEqual(normal(overlap).slice(0,2).map(v=>parseMML(v.mml).length),[1,1]);
+assert.equal(solo(overlap),null,'release-tail tolerance alone must not suppress a real ordinary accompaniment');
+// Use the existing harmony6 spectral-row fixture; no generated audio.
+const row=Float32Array.from({length:49},(_,i)=>Number([36,48,52,55,60,64,67].includes(i+28)));
+const mixedScore=ensemble6({...prepareEnsemble(overlap,null,22050),rows:Array(10).fill(row)},120);
+assert.ok(mixedScore.slice(1).some(Boolean),'mixed path is not forced into an empty accompaniment');
+const explicitRestAccomp=[{...note(69,0,.2),role:'lead'},{...note(40,.6,.2),role:'bass'},{...note(71,1,.2),role:'lead'}];
+assert.equal(solo(explicitRestAccomp),null,'known accompaniment remains a separate role even without simultaneous detections');
+const rawGhosts=[{...note(60,0,.3,.8),strength:1,track:'audio:0'},{...note(72,0,.3,.3),strength:.2,track:'audio:0'}];
+assert.equal(prepareEnsemble(rawGhosts,null,22050).raw.length,2,'preparation must not override user ghost settings');
+assert.equal(solo(rawGhosts),null,'ghost-off/restored overlaps are not forced into solo');
+assert.equal(parseMML(solo(rawGhosts.slice(0,1))[0].mml).length,1,'ghost-on filtered input can reuse normal solo');
+// Count disagreement must not qualify even when ordinary accompaniment is empty.
+assert.equal(ordinarySolo(close,()=>normal(close.slice(0,3))),null);
+console.log('PASS solo ordinary reuse, low/weak/repeats, close attacks, real overlap, mixed rest, ghost settings, count guard');

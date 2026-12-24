@@ -1,5 +1,6 @@
 import {diagnosePolyphony,repairPolyphonyVoices} from './polyphony-cap.js';
-import {ensemble6,prepareEnsemble} from './ensemble6.js';
+import {ensemble6,prepareEnsemble,ordinarySolo} from './ensemble6.js';
+import {diagnoseLeadTempo} from './lead-tempo-diagnostic.mjs';
 import {spectrum} from './backing.js';
 import {beatThis,clockConflict} from './tempo6.js';
 import {separate} from './six-lines.js';
@@ -30,6 +31,7 @@ import {regroupInWorker} from './rebalance-client.js';
 
 const compareEnabled=new URLSearchParams(location.search).get('compare')==='1';
 const ensembleEnabled=!compareEnabled&&new URLSearchParams(location.search).get('ensemble')==='1';
+const ensembleTraceEnabled=ensembleEnabled&&new URLSearchParams(location.search).get('trace')==='1';
 let ensembleCache=null;
 if(ensembleEnabled){
  el('ensemble-panel').hidden=false;
@@ -46,14 +48,16 @@ function showClocks(candidate,current){
   const button=document.createElement('button');
   button.type='button';button.textContent=choice.text;
   button.dataset.bpm=String(value);
+  button.dataset.clock=name;
   button.disabled=!value||value<32||value>255;
   button.onclick=async()=>{
    if(converting||!ensembleCache||sourceKey!==el('method').value+':'+Number(el('sense').value)){
     status('先に設定を反映してください。');return;
    }
-   const old=el('source-tempo').value;
+   const cache=ensembleCache,old=el('source-tempo').value,oldChoice=cache.clockChoice;
+   cache.clockChoice=name;
    el('source-tempo').value=String(value);
-   try{await convert()}catch(e){el('source-tempo').value=old;status(e.message)}
+   try{await convert()}catch(e){el('source-tempo').value=old;cache.clockChoice=oldChoice;status(e.message)}
   };
   options.append(button);
  }
@@ -343,15 +347,28 @@ function render(){
    ensembleCache.current=inferred;
    showClocks(ensembleCache.candidate,inferred);
   }
-  const mmls=ensemble6(ensembleCache,gridBpm,performanceBpm);
+  const solo=ordinarySolo(filtered.notes,()=>arrange(gridBpm,performanceBpm));
+  const mmls=solo?solo.map(v=>v.mml):ensemble6(ensembleCache,gridBpm,performanceBpm);
   if(!mmls.some(Boolean))throw Error('演奏できる音を確認できませんでした。');
-  removedGhosts=[];foldedCount=null;appliedMode=mode;arrangementBpm=gridBpm;
+  removedGhosts=solo?filtered.removed:[];foldedCount=solo&&pitchRanges?solo.reduce((sum,v)=>sum+(v.folded??0),0):null;appliedMode=mode;arrangementBpm=gridBpm;
   playBpm=performanceBpm;appliedParts=6;appliedSourceTempo=override;
   clearPages();clearNoteEdits();
-  voices=mmls.map((mml,index)=>({mml,index,outOfRange:false}));
+  voices=solo??mmls.map((mml,index)=>({mml,index,outOfRange:false}));
   renderVoices();
-  for(const b of el('beat-options').children)b.setAttribute('aria-pressed',String(Number(b.dataset.bpm)===gridBpm));
+  const defaultChoice=!ensembleCache.candidate||clockConflict(ensembleCache.candidate,inferred)?'現行':'Beat This!';
+  const buttons=[...el('beat-options').children];
+  const matches=b=>!b.disabled&&Number(b.dataset.bpm)===gridBpm;
+  const selected=buttons.find(b=>matches(b)&&b.dataset.clock===(override?ensembleCache.clockChoice:defaultChoice))
+   ??buttons.find(b=>matches(b)&&b.dataset.clock===defaultChoice)??buttons.find(matches);
+  for(const b of buttons)b.setAttribute('aria-pressed',String(b===selected));
   el('six-result').textContent='統合試験 ／ 分割前の音数 '+mmls.map(s=>parseMML(s).length).join(' / ')+' ／ 文字数 '+mmls.map(s=>s.length).join(' / ');
+  if(ensembleTraceEnabled){
+   let line='選択段階診断（集計のみ、音源・個別音は保存しません） ';
+   try{
+    line+=solo?'単旋律保護の通常経路（この比較対象外）':!ensembleCache.candidate||ensembleCache.candidate===inferred?'異なる拍候補なし':JSON.stringify(diagnoseLeadTempo(ensembleCache,ensembleCache.candidate,inferred));
+   }catch{line+='診断できませんでした。';}
+   el('six-result').append(dom('pre',line));
+  }
   return;
  }
  if(compareEnabled){
@@ -981,6 +998,7 @@ el('rebalance').onclick=async()=>{
  finally{button.disabled=false}
 };
 el('keep-lead').addEventListener('change',()=>scoreRevision++);el('rhythm').addEventListener('change',()=>scoreRevision++);el('parts').addEventListener('change',()=>scoreRevision++);el('tempo').addEventListener('input',()=>scoreRevision++);el('source-tempo').addEventListener('input',()=>scoreRevision++);
+if(ensembleEnabled)el('source-tempo').addEventListener('input',()=>{if(ensembleCache)ensembleCache.clockChoice=null;});
 if(compareEnabled)compareSelect.onchange=async()=>{
  const next=compareSelect.value,prev=compareVariant;
  if(comparePianoBase){
