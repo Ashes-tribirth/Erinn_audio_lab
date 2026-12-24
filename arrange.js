@@ -1,3 +1,5 @@
+import {sourceEnsemble} from "./role-arrangement.js";
+import {orderedSixEvents} from './ordered-six.js';
 import {foldPitch} from './pitch-range.js';
 import {tidyRhythm,trimReleaseBleed,joinWeakTails} from './quantize.js';
 // Common timebase supports both 64th notes and 48th-note triplets.
@@ -729,4 +731,40 @@ export function bandPagesMatch(score,pages,bpm,endLimit){
   cursor=page.end;
  }
  return cursor===endLimit;
+}
+
+
+// Optional six-line ordering; no source note is synthesized or discarded here.
+// The musical identity of unlabeled mixed-audio events is not asserted.
+export function orderSixScore(score,bpm){
+ if(!Array.isArray(score)||score.length!==6||!Number.isInteger(bpm)||bpm<32||bpm>255)throw Error('6パートの楽譜とテンポが必要です。');
+ const tick=t=>Math.round(t*bpm*Q/60);
+ const src=score.flatMap((v,priorLane)=>parseMML(v.reference??v.mml).map(n=>({pitch:n.pitch,start:tick(n.start),end:tick(n.start+n.duration),priorLane})));
+ if(!src.length)throw Error('配分できる音符がありません。');
+ const total=Math.max(...src.map(n=>n.end)),{tracks,levels}=orderedSixEvents(src);
+ const folded=score.reduce((n,v)=>n+(v.folded??0),0);
+ const voices=tracks.map((events,index)=>{
+   const reference=events.length?encode({events,volume:12},0,total,bpm,3):'';
+   return {index,reference,mml:scaleVolume(reference,levels[index]),...(score.some(v=>v.folded!==undefined)?{folded:index===0?folded:0}:{}),outOfRange:events.some(n=>n.pitch<28||n.pitch>101)};
+ });
+ const key=events=>events.map(n=>[n.pitch,n.start,n.end].join(':')).sort().join(';');
+ const check=voices.flatMap(v=>parseMML(v.reference).map(n=>({pitch:n.pitch,start:tick(n.start),end:tick(n.start+n.duration)})));
+ if(key(check)!==key(src))throw Error('6パート整理で音符が変わりました。元の候補を維持してください。');
+ return {voices,levels,eventCount:src.length};
+}
+
+// Encode the single selected lead and five source-supported harmony lanes.
+// Timings use representable 64th-note boundaries; no source pitch is added.
+export function sourceEnsembleScore(notes,bpm,pitchRanges=null,priorScore=null){
+ // Preserve the demonstrated role ordering as a source-backed prior. No reference score is used.
+ const seed=priorScore?orderSixScore(priorScore,bpm).voices:null;
+ const tracks=seed?.flatMap((v,roleHint)=>parseMML(v.reference).map(n=>({...n,roleHint})))??[];
+ const byPitch=new Map();for(const n of tracks){if(!byPitch.has(n.pitch))byPitch.set(n.pitch,[]);byPitch.get(n.pitch).push(n);}
+ const tagged=notes.map(n=>{let best=null,coverage=0;for(const p of byPitch.get(n.pitch)??[]){const o=Math.min(n.start+n.duration,p.start+p.duration)-Math.max(n.start,p.start);if(o>coverage){coverage=o;best=p;}}return {...n,...(seed?{roleHint:best?.roleHint??-1}:{})};});
+ const {lanes,stats}=sourceEnsemble(tagged,bpm);const toTick=t=>Math.round(t*bpm*Q/60/3)*3;
+ const mapped=lanes.map((rows,index)=>{const out=[];let folded=0;for(const n of rows){let start=toTick(n.start),end=toTick(n.start+n.duration);if(end<=start)continue;const p=foldPitch(n.pitch,pitchRanges?.[index]);if(p!==n.pitch)folded++;const last=out.at(-1);if(last&&last.end>start){last.end=start;if(last.end<=last.start)out.pop();}out.push({start,end,pitch:p,sourceId:n.id});}return {out,folded};});
+ const total=Math.max(0,...mapped.map(x=>x.out.at(-1)?.end??0));const levels=[15,11,10,10,9,12];
+ if(!total)throw Error('原音に基づく演奏可能な音符がありません。');
+ const voices=mapped.map(({out,folded},index)=>{const ref=out.length?encode({events:out,volume:12},0,total,bpm,3):'';return {index,reference:ref,mml:scaleVolume(ref,levels[index]),folded,outOfRange:out.some(n=>n.pitch<28||n.pitch>101)};});
+ return {voices,levels,stats:{...stats,encodedEvents:mapped.map(x=>x.out.length)}};
 }
