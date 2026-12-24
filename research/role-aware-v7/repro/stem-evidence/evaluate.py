@@ -56,7 +56,7 @@ def pitch_for(cmnd,tol):
     midi[ok]=np.rint(69+12*np.log2(16000/lag[ok]/440)).astype(int)
     return midi,ok
 
-def stats(rmsdb,cmnd,flux,notes=None):
+def stats(rmsdb,cmnd,flux,notes=None,block_seconds=None):
     n=len(rmsdb); out=[]
     occ=None; repeats=[]
     if notes is not None:
@@ -99,6 +99,14 @@ def stats(rmsdb,cmnd,flux,notes=None):
                     att.append((float(np.max(flux[l:h])),bool(hit.any())))
                 for pct in [90,95,98]:
                     threshold=float(np.percentile(flux,pct)); row[f'repeat_flux{pct}_and_pitch_evidence']=int(sum(f>=threshold and pitch for f,pitch in att))
+            # Optional coarse coverage totals (minimum block size 10 s).
+            # No per-frame mask, pitch IDs, timestamped events or actual note list.
+            if block_seconds is not None:
+                k=int(block_seconds*100)
+                row['blocks']=[{'index':i//k,'frames':min(k,n-i),'audible_frames':int(audible[i:i+k].sum()),
+                                'periodic_frames':int(periodic[i:i+k].sum()),
+                                **({'candidate_frames':int(present[i:i+k].sum())} if notes is not None else {})}
+                               for i in range(0,n,k)]
             out.append(row)
     peaks=[]
     for pct in [90,95,98]:
@@ -107,7 +115,7 @@ def stats(rmsdb,cmnd,flux,notes=None):
     return {'sensitivity':out,'flux_peaks':peaks,'deletions':0,'note':'isolated source evidence is not an annotated score; unclassified is not false'}
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('wav');p.add_argument('--kind',required=True,choices=['isolated-stem','mixed-proxy']);p.add_argument('--notes');p.add_argument('--program',type=int);p.add_argument('--self-test',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('wav');p.add_argument('--kind',required=True,choices=['isolated-stem','mixed-proxy']);p.add_argument('--notes');p.add_argument('--program',type=int);p.add_argument('--self-test',action='store_true');p.add_argument('--block-seconds',type=int,choices=[10,20,30,60]);a=p.parse_args()
     if a.self_test:
         # Pure feature-array test; no synthesized audio or generated score.
         rms=np.array([-60]*20+[-15]*30+[-60]*20,float);c=np.ones((70,321));c[20:50,50]=.05;f=np.zeros(70)
@@ -123,6 +131,6 @@ def main():
             end=float(e['offset']) if 'offset' in e else start+float(e['duration'])
             notes.append((start,end,int(e['pitch'])))
     rms,cmnd,flux=audio_frame_evidence(a.wav)
-    result=stats(rms,cmnd,flux,notes);result['input_kind']=a.kind
+    result=stats(rms,cmnd,flux,notes,a.block_seconds);result['input_kind']=a.kind
     print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=='__main__': main()
