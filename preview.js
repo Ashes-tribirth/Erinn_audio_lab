@@ -151,11 +151,13 @@ async function startFromPosition(){
  for(const event of events){const key=event.voiceKey;if(!voiceInstruments.has(key))voiceInstruments.set(key,'ピアノ');}
  for(const key of new Set(events.map(event=>event.voiceKey)))configureChannel(instrumentChannel(key),voiceInstruments.get(key));
  const timeline=[];
+ // Normalize sub-nanosecond float error at note boundaries; simultaneous note-offs sort before note-ons.
+ const eventTime=seconds=>Math.round(seconds*1e9)/1e9;
  for(const event of events){
   const end=event.start+event.duration;
   if(end<=position)continue;
-  timeline.push({time:Math.max(position,event.start),on:true,event});
-  timeline.push({time:end,on:false,event});
+  timeline.push({time:eventTime(Math.max(position,event.start)),on:true,event});
+  timeline.push({time:eventTime(end),on:false,event});
  }
  timeline.sort((a,b)=>a.time-b.time||Number(a.on)-Number(b.on));
  const start=ctx.currentTime+.2-position;let cursor=0,updated=-1;
