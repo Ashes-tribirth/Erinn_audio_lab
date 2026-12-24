@@ -1,4 +1,5 @@
-import {lead6} from './lead6.js';
+import {suppressGhosts} from './ghosts.js';
+import {lead6,prepareLead6} from './lead6.js';
 import {harmony6} from './harmony6.js';
 import {encode} from './arrange.js';
 
@@ -20,7 +21,23 @@ function writeLine(line,bpm,play,volume){
  }
  return events.length?encode({volume,events},0,events.at(-1).end,play):'';
 }
-export function ensemble6({raw,evidence,rows},bpm,play=bpm){
+// Check a de-ghosted copy for a single voice. Release tails alone do
+// not make an otherwise monophonic input an ensemble.
+export function prepareEnsemble(raw,mono,rate){
+ const clean=suppressGhosts(raw,true).notes;
+ const solo=clean.length>0&&clean.every((n,i)=>{
+  if(!i)return true;
+  const p=clean[i-1];
+  return n.start-p.start>=.045&&p.start+p.duration-n.start<=Math.min(.1,p.duration*.35);
+ });
+ const notes=solo?clean:raw;
+ return {raw:notes,solo,evidence:prepareLead6(notes,mono,rate)};
+}
+export function ensemble6({raw,evidence,rows,solo},bpm,play=bpm){
+ if(solo){
+  const line=evidence.events.map(({n,end})=>({...n,duration:end-n.start}));
+  return [writeLine(line,bpm,play,15),'','','','',''];
+ }
  const lead=lead6(raw,bpm,evidence);
  const harmony=harmony6(rows,bpm,lead);
  return [lead,...harmony].map((line,i)=>writeLine(line,bpm,play,[15,11,10,10,9,12][i]));

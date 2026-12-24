@@ -15,3 +15,9 @@ export async function beatThis(mono,rate=22050){
   }catch{finish(null)}
  });
 }
+
+// A half/double conflict has no unique answer. Keep both choices available
+// and preserve the existing clock until the player chooses explicitly.
+export function clockConflict(candidate,current){
+ return !!candidate&&Math.abs(2*Math.min(candidate,current)-Math.max(candidate,current))<=.03*Math.max(candidate,current);
+}

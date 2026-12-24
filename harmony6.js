@@ -70,7 +70,7 @@ export function harmony6(rows,bpm,lead=[],offset=0){
  if(!peak)return lines;
  let prior=null,index=0,lastBass;
  const origin=((offset%(4*beat))+4*beat)%(4*beat);
- // At most one attack per line per half bar. A silent beat shortens the
+ // At most one bass attack per half bar. A silent beat shortens the
  // section, including when N.C. falls inside an otherwise supported bar.
  for(let half=origin>1e-7?-2:0;origin+half*2*beat<limit-1e-6;half++){
   const t=origin+half*2*beat;
@@ -83,33 +83,39 @@ export function harmony6(rows,bpm,lead=[],offset=0){
    if(triad)beats.push({start,end,tones,triad});
   }
   if(!beats.length){prior=null;continue}
-  const {start,triad}=beats[0],end=beats.at(-1).triad===triad?beats.at(-1).end:beats[0].end;
-  const tones=beats.length===2&&beats[1].triad===triad?evidence(rows,start,end,peak*.012):beats[0].tones;
-  const active=new Set();
-  while(index<lead.length&&lead[index].start+lead[index].duration<=start+.001)index++;
-  for(let i=index;i<lead.length&&lead[i].start<end-.001;i++)active.add(lead[i].pitch);
-  const support=tones.filter(n=>triad.includes(n.pitch%12)&&!active.has(n.pitch));
-  const emit=(line,pitch)=>lines[line].push({pitch,start,duration:end-start,velocity:volumes[line]});
-  let bass=null,score=0;
-  for(const {pitch,power} of support){
-   if(pitch>52)continue;
-   const gain=power+(pitch%12===triad[0] ? .14 : 0)-.022*Math.abs(pitch-(lastBass??39));
-   if(gain>score){bass=pitch;score=gain}
-  }
-  if(bass!==null){emit(4,bass);lastBass=bass}
-  const pitches=support.filter(n=>n.pitch>=Math.max(40,(bass??36)+4)&&n.power>=.14).reverse();
-  if(half%2===0||prior!==triad||start>t+.001){
-   for(const [line,pitch] of voice(pitches,previous)){
-    emit(line,pitch);previous[line]=pitch;
+  const sections=beats.length===2&&beats[0].triad===beats[1].triad
+   ?[{...beats[0],end:beats[1].end,tones:evidence(rows,beats[0].start,beats[1].end,peak*.012)}]
+   :beats;
+  let bassStarted=false;
+  for(const {start,end,triad,tones} of sections){
+   const active=new Set();
+   while(index<lead.length&&lead[index].start+lead[index].duration<=start+.001)index++;
+   for(let i=index;i<lead.length&&lead[i].start<end-.001;i++)active.add(lead[i].pitch);
+   const ceiling=Math.min(...active);
+   const support=tones.filter(n=>triad.includes(n.pitch%12)&&n.pitch<ceiling);
+   const emit=(line,pitch)=>lines[line].push({pitch,start,duration:end-start,velocity:volumes[line]});
+   let bass=null,score=0;
+   for(const {pitch,power} of support){
+    if(pitch>52)continue;
+    const gain=power+(pitch%12===triad[0] ? .14 : 0)-.022*Math.abs(pitch-(lastBass??39));
+    if(gain>score){bass=pitch;score=gain}
    }
-  }else{
-   // On a stable chord continue only the tones still present in this window.
-   for(const line of lines.slice(0,4)){
-    const n=line.at(-1);
-    if(n&&Math.abs(n.start+n.duration-start)<.001&&pitches.some(p=>p.pitch===n.pitch))n.duration=end-n.start;
+   if(bass!==null&&!bassStarted){emit(4,bass);lastBass=bass;bassStarted=true}
+   const pitches=support.filter(n=>n.pitch>=Math.max(40,(bass??36)+4)&&n.power>=.14).reverse();
+   if(half%2===0||prior!==triad||start>t+.001){
+    for(const [line,pitch] of voice(pitches,previous)){
+     emit(line,pitch);previous[line]=pitch;
+    }
+   }else{
+    // On a stable chord continue only the tones still present in this window.
+    for(const line of lines.slice(0,4)){
+     const n=line.at(-1);
+     if(n&&Math.abs(n.start+n.duration-start)<.001&&pitches.some(p=>p.pitch===n.pitch))n.duration=end-n.start;
+    }
    }
+   prior=triad;
   }
-  prior=end<t+2*beat-.001?null:triad;
+  if(sections.at(-1).end<t+2*beat-.001)prior=null;
  }
  return lines;
 }

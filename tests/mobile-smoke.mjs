@@ -359,7 +359,7 @@ try{
   assert.equal(await opts.count(),4);
   assert.equal(await mix.locator('#voices textarea').count(),6);
   const first=await mix.inputValue('#voices textarea >> nth=0');
-  assert.ok(parseMML(first).length);
+  assert.equal(parseMML(first).length,11);
   for(const j of [1,2,3]){
    const button=opts.nth(j);
    if(!(await button.isEnabled()))continue;
@@ -385,7 +385,8 @@ try{
   const choices=trial.locator('#beat-options button');
   assert.equal(await choices.nth(0).isEnabled(),candidate!==null);
   assert.equal(await choices.nth(3).getAttribute('data-bpm'),'120');
-  assert.ok((await trial.innerText('#summary')).includes('演奏 '+(candidate??120)+' BPM'));
+  assert.ok((await trial.innerText('#summary')).includes('演奏 120 BPM'));
+  if(candidate===60){await choices.nth(0).click();await trial.locator('#summary').filter({hasText:'演奏 60 BPM'}).waitFor()}
   await choices.nth(3).click();
   await trial.locator('#summary').filter({hasText:'演奏 120 BPM'}).waitFor();
   console.log('Tempo regression',candidate,await trial.innerText('#beat-options'));

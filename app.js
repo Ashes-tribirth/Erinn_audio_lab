@@ -1,7 +1,6 @@
-import {prepareLead6} from './lead6.js';
-import {ensemble6} from './ensemble6.js';
+import {ensemble6,prepareEnsemble} from './ensemble6.js';
 import {spectrum} from './backing.js';
-import {beatThis} from './tempo6.js';
+import {beatThis,clockConflict} from './tempo6.js';
 import {separate} from './six-lines.js';
 import {compose} from './backing.js';
 import {measure,describe} from './backing-report.js';
@@ -38,7 +37,7 @@ if(ensembleEnabled){
 function showClocks(candidate,current){
  const base=candidate||current;
  el('ensemble-clock').hidden=false;
- el('beat-info').textContent=candidate?'Beat This! の推定を仮選択しました。':'Beat This! の推定を取得できないため現行値を使用します。';
+ el('beat-info').textContent=clockConflict(candidate,current)?'拍の候補が約2倍違うため現行値を維持しています。試聴して選べます。':candidate?'Beat This! の推定を仮選択しました。':'Beat This! の推定を取得できないため現行値を使用します。';
  const options=el('beat-options');
  options.replaceChildren();
  for(const [name,value] of [['Beat This!',candidate],['半分',Math.round(base/2)],['倍',base*2],['現行',current]]){
@@ -336,7 +335,7 @@ function render(){
  if(ensembleEnabled){
   if(!ensembleCache||!audioOnly||files.length!==1||Number(el('parts').value)!==6||mode!=='normal'||el('method').value!=='ai')
    throw Error('標準AI・音源1つ・6パート・標準編曲を選択してください。');
-  const gridBpm=override||ensembleCache.candidate||inferred;
+  const gridBpm=override||(clockConflict(ensembleCache.candidate,inferred)?inferred:ensembleCache.candidate)||inferred;
   const performanceBpm=Math.round(Number(el('tempo').value)||gridBpm);
   if(performanceBpm<32||performanceBpm>255)throw Error('演奏テンポは32〜255です。');
   if(ensembleCache.current!==inferred){
@@ -849,7 +848,7 @@ async function convertAttempt(method,sensitivity,list){
    if(ensembleEnabled&&method==='ai'&&list.length===1&&tagged.length){
     if(mono.length/sampleRate>900)throw Error('統合試験は15分以内の音源に対応します。');
     status('旋律の発音と和声を解析中…');
-    const evidence=prepareLead6(tagged,mono,sampleRate);
+    const preparedNotes=prepareEnsemble(tagged,mono,sampleRate);
     const rows=spectrum(mono,sampleRate);
     status('Beat This! で拍を解析中…');
     let candidate=null;
@@ -857,7 +856,7 @@ async function convertAttempt(method,sensitivity,list){
      const result=Math.round(await beatThis(mono,sampleRate));
      if(result>=32&&result<=255)candidate=result;
     }catch{}
-    prepared={raw:tagged,evidence,rows,candidate};
+    prepared={...preparedNotes,rows,candidate};
    }
    if(method==='ai'&&list.length===1)inspectBass(tagged,mono,sampleRate);
    if(compareEnabled){

@@ -35,3 +35,10 @@ for(const bpm of [81,115,130,200]){
   assert.ok(n.duration>0&&n.start+n.duration<=60.001);
  }
 }
+const other=row([38,50,53,57,62,65,69]);
+const change=harmony6([...fill(full,5),...fill(other,5)],120);
+assert.equal(change[4].length,1);
+assert.ok(change.slice(0,4).some(l=>l.some(n=>n.start===.5&&other[n.pitch-28])));
+assert.ok(change.flat().filter(n=>n.start===0).every(n=>n.duration===.5));
+const lowLead=harmony6(fill(full,40),120,[{pitch:56,start:0,duration:4}]);
+assert.ok(lowLead.flat().every(n=>n.pitch<56));
