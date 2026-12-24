@@ -1,3 +1,4 @@
+import {annotateAttacks} from './role-arrangement.js';
 import {compose} from './backing.js';
 import {measure,describe} from './backing-report.js';
 import {inspectBass,sustainBass} from './sustain.js';
@@ -13,7 +14,7 @@ import {saveDraft, readDraft, clearDraft} from './draft.js';
 import {audioTrack} from './roles.js';
 import {Midi} from '@tonejs/midi';
 import {analyzeSamples} from './engine.js';
-import {splitScore,arrangeScore,rebalanceScore,estimateBpm,parseMML,editVoice,moveVoiceNote,pitchBandDraft,bandPagesMatch} from './arrange.js';
+import {splitScore,arrangeScore,orderSixScore,sourceEnsembleScore,rebalanceScore,estimateBpm,parseMML,editVoice,moveVoiceNote,pitchBandDraft,bandPagesMatch} from './arrange.js';
 import {remainingText} from './progress-time.js';
 import {createDettatoClient} from './dettato/client.js';
 window.analyzeSamples=analyzeSamples;
@@ -24,6 +25,25 @@ import {decodeMono} from './audio-input.js';
 import {regroupInWorker} from './rebalance-client.js';
 
 const compareEnabled=new URLSearchParams(location.search).get('compare')==='1';
+const roleLinesPreview=new URLSearchParams(location.search).get('ensemble')==='1'&&!compareEnabled;
+let roleLinesActive=false,ensembleBeat=null;
+const roleLinesOption=roleLinesPreview?document.createElement('input'):null;
+const ensembleTempo=roleLinesPreview?document.createElement('select'):null;
+const ensembleInfo=roleLinesPreview?document.createElement('p'):null;
+if(roleLinesOption){
+ roleLinesOption.type='checkbox';roleLinesOption.checked=true;
+ const label=document.createElement('label');label.className='check-setting';label.append(roleLinesOption,document.createTextNode('主旋律＋5和音を整理（統合試験版）'));el('parts').closest('label').after(label);el('parts').value='6';
+ for(const [id,text]of [['beat','独立拍候補（未測定の場合は現行）'],['half','独立拍の半分'],['double','独立拍の倍'],['current','現行の拍']])ensembleTempo.add(new Option(text,id));
+ const tempoLabel=document.createElement('label');tempoLabel.append(document.createTextNode('採譜テンポの比較'),ensembleTempo);label.after(tempoLabel);tempoLabel.after(ensembleInfo);ensembleInfo.textContent='既定の楽譜は変わりません。単一の混合音源から検出した音のみを使います。';ensembleInfo.setAttribute('role','status');
+ ensembleTempo.onchange=()=>{if(notes.length&&!converting)renderConversion().catch(e=>status(e.message))};roleLinesOption.onchange=()=>{if(notes.length&&!converting)renderConversion().catch(e=>status(e.message))};
+}
+async function prepareEnsembleBeat(mono){
+ const controller=new AbortController();let worker,timer;
+ try{const files=await Promise.all(['logmel.onnx','beat_this_small0.onnx'].map(async name=>{const url=new URL('./beat-assets/'+name,location.href);if(url.origin!==location.origin)throw Error('同一オリジンのモデルが必要です。');const r=await fetch(url,{signal:controller.signal});if(!r.ok)throw Error('独立拍のモデルが未配置です。');return r.arrayBuffer()}));
+ return await new Promise((resolve,reject)=>{worker=new Worker(new URL('./beat-advisor-worker.js',location.href),{type:'module'});timer=setTimeout(()=>reject(Error('独立拍推定の制限時間に達しました。')),240000);worker.onmessage=({data})=>{if(data.type==='result')resolve(data.result);else if(data.type==='error')reject(Error(data.message));else if(data.type==='progress')status('独立拍を調べています '+Math.round(data.value*100)+'%');};worker.onerror=()=>reject(Error('独立拍の処理を開始できませんでした。'));worker.postMessage({type:'analyze',id:1,pcm:mono.buffer,frontend:files[0],beat:files[1],wasmPaths:new URL('./dettato/vendor/ort-1.23/',location.href).href},[mono.buffer,files[0],files[1]]);});
+ }finally{clearTimeout(timer);worker?.terminate();controller.abort();}
+}
+function ensembleBpm(current){if(!roleLinesOption?.checked||!ensembleBeat||ensembleTempo.value==='current')return current;const m=ensembleTempo.value==='half'?.5:ensembleTempo.value==='double'?2:1;return Math.min(255,Math.max(32,Math.round(ensembleBeat.bpm*m)));}
 const compareSelect=el('compare-variant');
 el('open-score-compare').hidden=compareEnabled;
 el('leave-score-compare').hidden=!compareEnabled;
@@ -263,9 +283,9 @@ function render(){
  const sourceInput=el('source-tempo'),useSource=mode!=='compact'&&audioOnly;
  if(useSource&&!sourceInput.validity.valid)throw Error('採譜テンポは32〜255の整数で指定してください。');
  const override=useSource?Number(sourceInput.value)||0:0;
- const tryTempoCorrection=!override && mode!=='compact' && audioOnly && (sourceBpm<70||sourceBpm>180);
+ const tryTempoCorrection=!override && mode!=='compact' && audioOnly && !roleLinesOption?.checked && (sourceBpm<70||sourceBpm>180);
  if((mode==='compact'||tryTempoCorrection) && pulse===undefined)pulse=estimatePulse(envelope);
- const bpm=mode==='compact'?(pulse||sourceBpm):(override||sourceBpm);
+ const bpm=mode==='compact'?(pulse||sourceBpm):(override||((roleLinesPreview&&roleLinesOption.checked&&Number(el('parts').value)===6)?ensembleBpm(sourceBpm):sourceBpm));
  const manual=Number(el('tempo').value);
  const tempo=manual||bpm;
  if(tempo<32||tempo>255)throw Error('テンポは32〜255の範囲で設定してください。');
@@ -316,6 +336,13 @@ function render(){
  }
  const playback=manual||inferred;
  if(tryTempoCorrection&&manual&&manual!==inferred)nextScore=applyPlaybackTempo(nextScore,Math.round(manual));
+ const roleEligible=!!roleLinesOption?.checked&&count===6&&mode==='normal'&&audioOnly&&files.length===1&&el('method').value==='ai'&&(!compareEnabled||compareVariant==='normal');
+ if(roleEligible){
+   // Use the full already encoded six-lane inventory (validated lossless role-order prior),
+   // and attach independent attack/strength evidence from the same detected PCM sequence.
+   const pool=nextScore.flatMap(v=>parseMML(v.reference??v.mml).map(n=>{const src=filtered.notes.filter(x=>x.pitch===n.pitch&&x.start<n.start+n.duration&&x.start+x.duration>n.start).sort((a,b)=>Math.abs(a.start-n.start)-Math.abs(b.start-n.start))[0];return {...n,track:'mix',strength:src?.strength??n.velocity,attackEvidence:src?.attackEvidence===true};}));
+   const candidate=sourceEnsembleScore(pool,Math.round(inferred),pitchRanges,nextScore);nextScore=candidate.voices;if(playback!==inferred)nextScore=applyPlaybackTempo(nextScore,Math.round(playback));if(!roleLinesActive)candidate.levels.forEach((level,index)=>voiceVolumes.set(voiceKey(0,index),level));roleLinesActive=true;if(ensembleInfo)ensembleInfo.textContent='主旋律候補と5和音を原音の検出素材から整理しました。未採譜の音は補いません。品質は検証中です。'+(ensembleBeat?' 独立拍の候補 '+Math.round(ensembleBeat.bpm)+' BPM／現行 '+sourceBpm+' BPM。':' 独立拍未測定。現行または手入力テンポ。');}
+ else if(roleLinesActive){roleLinesActive=false;for(let i=0;i<6;i++)voiceVolumes.set(voiceKey(0,i),12);}
  removedGhosts=filtered.removed;
  foldedCount=pitchRanges?nextScore.reduce((sum,v)=>sum+(v.folded??0),0):null;
  appliedMode=mode;arrangementBpm=inferred;playBpm=playback;appliedParts=count;appliedSourceTempo=override;
@@ -771,6 +798,7 @@ async function convertAttempt(method,sensitivity,list){
    const track=audioTrack(f.name,list.length);
    const tagged=found.map(n=>({...n,track}));
    if(method==='ai'&&list.length===1)inspectBass(tagged,mono,sampleRate);
+   if(roleLinesPreview&&method==='ai'&&list.length===1){annotateAttacks(tagged,mono,sampleRate);ensembleBeat=null;try{ensembleBeat=await prepareEnsembleBeat(mono);}catch(e){if(ensembleInfo)ensembleInfo.textContent=String(e.message);}}
    if(compareEnabled){
     compareTrace.transcriptions++;
     if(method==='ai'&&compareSource(list)&&mono.length&&found.length){
@@ -814,7 +842,7 @@ async function convertAttempt(method,sensitivity,list){
 async function choose(list){
  if(compareEnabled){compareRidge=null;compareVariant='normal';compareFailure='';}
  scoreRevision++;stop();
- voiceInstruments.clear();allInstruments.value=defaultInstrument;voiceVolumes.clear();
+ voiceInstruments.clear();allInstruments.value=defaultInstrument;voiceVolumes.clear();roleLinesActive=false;ensembleBeat=null;
  for(const u of urls)URL.revokeObjectURL(u);
  urls=[];clearPages();clearNoteEdits();files=list;envelope=null;pulse=null;notes=[];restoredGhosts.clear();removedGhosts=[];foldedCount=null;voices=[];sourceKey='';
  el('tempo').value='';el('source-tempo').value='';appliedSourceTempo=0;
