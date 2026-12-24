@@ -1,0 +1,6 @@
+import fs from 'node:fs';import vm from 'node:vm';import path from 'node:path';import{readReferenceMML} from '../decoder-audit/reference-reader.mjs';
+const [source,parserDir]=process.argv.slice(2);const data=fs.readFileSync(source,'utf8');const a=readReferenceMML(data);const context=vm.createContext({window:{},console:{log(){},warn(){},error(){}},localStorage:{getItem(){return null},setItem(){}}});
+for(const f of ['utils.js','mml-time.js','mml-parser.js'])vm.runInContext(fs.readFileSync(path.join(parserDir,f),'utf8'),context,{filename:f});
+const m=context.window.MabiMml,b=m.parseMabinogiMml(data),rows=[];
+for(let i=0;i<a.length;i++){ const x=a[i].notes,y=b.parts[i].notes;let pitchDiff=0,maxStart=0,maxEnd=0;for(let j=0;j<Math.min(x.length,y.length);j++){const s=x[j],t=y[j];pitchDiff+=Number(s.pitch!==t.midi);maxStart=Math.max(maxStart,Math.abs(s.start-m.beatToSeconds(t.beat,b.tempos)));maxEnd=Math.max(maxEnd,Math.abs(s.start+s.duration-m.beatToSeconds(t.beat+t.duration,b.tempos)));}rows.push({lane:i+1,countA:x.length,countB:y.length,pitchDiff,maxStartDiffMs:maxStart*1000,maxEndDiffMs:maxEnd*1000,lengthA:a[i].duration,lengthB:m.beatToSeconds(b.parts[i].lengthBeats,b.tempos)});}
+console.log(JSON.stringify({rows,parserA:'existing independent reference-reader',parserB:'MobiBard MabiMml 5.2.0',noEditing:true},null,2));
