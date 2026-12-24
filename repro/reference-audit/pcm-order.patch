@@ -1,0 +1,22 @@
+--- a/app.js
++++ b/app.js
+@@ -768,6 +768,9 @@
+    status(f.name+' を採譜中…');
+    const found=method==='dettato'?await activeClient.transcribe(mono):await analyzeSamples(mono,sensitivity/100,report,method);
+    check();closeClient();
++   const track=audioTrack(f.name,list.length);
++   const tagged=found.map(n=>({...n,track}));
++   if(method==='ai'&&list.length===1)inspectBass(tagged,mono,sampleRate);
+    if(compareEnabled){
+     compareTrace.transcriptions++;
+     if(method==='ai'&&compareSource(list)&&mono.length&&found.length){
+@@ -779,9 +782,6 @@
+      }
+     }
+    }
+-   const track=audioTrack(f.name,list.length);
+-   const tagged=found.map(n=>({...n,track}));
+-   if(method==='ai'&&list.length===1)inspectBass(tagged,mono,sampleRate);
+    for(const n of tagged)pending.push(n);
+   }
+   cancelButton.hidden=switchButton.hidden=true;
