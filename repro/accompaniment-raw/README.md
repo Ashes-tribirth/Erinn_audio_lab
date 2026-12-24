@@ -1,0 +1,12 @@
+# Raw detector inventory and capacity audit
+Local authorized Christmas MP3, same bundled standard AI as app, decodeMono 22050 Hz, sensitivity 30. `python -B capture.py` runs the actual browser detector against the app's local bundle (localhost only, external requests blocked) and writes **private** `raw-private.json`. Run `python -B capacity.py raw-private.json`, `node compare-raw.mjs`, and `node trace-stages.mjs`. The latter imports a memory-only ID-instrumented clone of the app arranger; verifies timed pitch output exactly against the original arrangeScore + parseMML. Do not share raw file, notes, audio or model. Remove generated private raw ledger after measurement; aggregate metrics remain. Browser app detection 27.5 s, 2313 events, 130 BPM consistent with prior production. UI playback/game not tested.
+
+All raw detector roles are unknown (single mixed input). With exact raw time, peak simultaneous 9, >6 occupancy 1.594 s, >5 occupancy 7.658 s. A capacity-only interval scheduling bound requires at least 39 unplaceable events at 6 lanes (125 at 5), before assigning actual roles. No pitch outside game range 28–101. No actual event removed in diagnostic, no candidate or MML emitted.
+
+Same raw, current production arranger standard settings (6-lane setting is explicit comparison):
+- 3 lanes: raw2313 -> ghosts2223 -> tail/trim/group2223 -> allocation1969 -> quantization1969, 2 pages max2336 chars. At allocation, 254 missing, 337 shortened end times. Raw-to-final onset/end mean absolute errors 31.49/60.90 ms, collision0.
+- 6 lanes: raw2313 -> ghosts2223 -> tail/trim/group2223 -> allocation2216 -> quantization2216, 1 page max2157 chars, 7 missing and 16 shortened ends in allocation. Raw-to-final onset/end MAE31.65/45.93 ms, collision0.
+- 6 lanes without ghost suppression: raw2313 -> group2313 -> allocation2304 -> quantization2304, 1 page max2246 chars, 9 missing and 22 shortened ends in allocation. Raw-to-final onset/end MAE31.96/47.21 ms, collision0. Not eligible as a lossless candidate: unknown deletion 9 and time edits.
+- App summary's 2223 is after ghost filter, NOT actual MML attacks. The 3-lane actual MML is1969; the 6-lane actual MML2216. No role or quality proof from counts.
+
+No change production; recovery of actual role-labelled detections is prerequisite to five independently playable accompaniment voices. Current mix detector's polyphony exceeds capacity, so source-role attribution and verified attack/interval evidence are needed before any reduction.
