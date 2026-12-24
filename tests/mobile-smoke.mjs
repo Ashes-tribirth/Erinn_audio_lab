@@ -342,6 +342,34 @@ try{
   await six.locator('#six-result').filter({hasText:'通常'}).waitFor();
   await six.close();
  }
+ {
+  const mix=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  mix.on('pageerror',e=>errors.push(e.message));
+  mix.on('console',m=>{if(/Beat This|onnxruntime|Failed to load|wasm backend/i.test(m.text()))console.log('Tempo worker',m.text().slice(0,300))});
+  let modelRequests=0;
+  mix.on('request',r=>{if(r.url().endsWith('.onnx'))modelRequests++});
+  await mix.goto('http://127.0.0.1:'+port+'/?ensemble=1');
+  await mix.setInputFiles('#files',{name:'scale.wav',mimeType:'audio/wav',buffer:bytes});
+  await mix.locator('#original audio').waitFor({state:'attached'});
+  await mix.click('#rebuild');
+  await mix.locator('#six-result').filter({hasText:'統合試験'}).waitFor({timeout:110000});
+  console.log('Ensemble clock',await mix.innerText('#beat-info'),await mix.innerText('#beat-options'),await mix.innerText('#six-result'));
+  const requests=modelRequests;
+  const opts=mix.locator('#beat-options button');
+  assert.equal(await opts.count(),4);
+  assert.equal(await mix.locator('#voices textarea').count(),6);
+  const first=await mix.inputValue('#voices textarea >> nth=0');
+  assert.ok(parseMML(first).length);
+  for(const j of [1,2,3]){
+   const button=opts.nth(j);
+   if(!(await button.isEnabled()))continue;
+   const bpm=await button.getAttribute('data-bpm');
+   await button.click();
+   await mix.locator('#summary').filter({hasText:'演奏 '+bpm+' BPM'}).waitFor();
+   assert.equal(modelRequests,requests);
+  }
+  await mix.close();
+ }
  await stageAndConvert('single-line.wav','audio/wav',bytes,()=>page.selectOption('#method','ai'));
  await page.locator('#summary').filter({hasText:/11音を採譜/}).waitFor({state:'visible',timeout:45000});
  assert.match(await page.innerText('#summary'),/推定 120 BPM ／ 演奏 120 BPM/);

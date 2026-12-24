@@ -1,0 +1,16 @@
+import {lead6,prepareLead6} from '../lead6.js';
+import assert from 'node:assert/strict';
+const note=(pitch,start,duration=.3,velocity=.6)=>({pitch,start,duration,velocity});
+const low=Array.from({length:12},(_,i)=>note(36+i%4,.4*i));
+assert.deepEqual(lead6(low,120).map(n=>n.pitch),low.map(n=>n.pitch));
+const weak=[note(55,0,.22,.04),note(57,.35,.22,.025),note(55,.8,.22,.03)];
+assert.equal(lead6(weak,120).length,3);
+const seq=Array.from({length:5},(_,i)=>({...note(69,i*.2,.2),onsetConfirmed:true}));
+const signal=attack=>Float32Array.from({length:22050},(_,i)=>Math.sin(2*Math.PI*i*440/22050)*(attack?Math.exp(-6*((i%4410)/4410)):1));
+const held=lead6(seq,120,signal(false));
+assert.equal(held.length,1);assert.equal(held[0].duration,1);
+const cache=prepareLead6(seq,signal(true));
+assert.equal(lead6(seq,120,cache).length,5);
+assert.equal(lead6(seq,90,cache).length,5);
+const gap=[note(69,0),note(71,1.5),...Array.from({length:5},(_,i)=>note(39,i*.4,.35))];
+assert.deepEqual(lead6(gap,120).map(n=>n.pitch),[69,71]);

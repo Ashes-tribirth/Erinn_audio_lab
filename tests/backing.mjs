@@ -1,3 +1,6 @@
+import './lead6.mjs';
+import './harmony6.mjs';
+import './tempo6.mjs';
 import "./six-lines.mjs";
 import assert from 'node:assert/strict';
 import {spectrum,compose} from '../backing.js';

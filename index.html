@@ -48,6 +48,16 @@
 <label class="check-setting"><input id="six-on" type="checkbox" checked>主旋律＋伴奏5線を分ける（試験）</label>
 <p>音源1つ・標準AI・標準編曲・6パートで使用。和音1〜4は高い順の伴奏、和音5は低音。音が足りない欄は休みます。16分音符単位、各欄の音量は固定、E1〜F7外は除外します。詳細設定のリズム、強弱、短音、旋律優先、音域折り返しは適用しません。外して設定を反映すると通常編曲と比較できます。</p>
 </section>
+<section id="ensemble-panel" hidden>
+<strong>主旋律＋伴奏5線 ｜ 統合試験</strong>
+<p>標準AI・音源1つ・6パート専用。和音1〜4は和声、和音5はベース。4拍子・16分単位・各欄の音量固定。和音の根拠が弱い区間は休みます。音域外と採譜後の詳細補正は使いません。</p>
+<p>変換時に <a href="./beat-this/NOTICE.txt">Beat This!</a> の候補を調べます。初回はモデル約15MB。音源は端末内で処理します。候補は試聴用で、保存は手動です。</p>
+<fieldset id="ensemble-clock" hidden>
+<legend>拍の比較（採譜を再実行しません）</legend>
+<p id="beat-info" role="status"></p>
+<div id="beat-options"></div>
+<p>数字は採譜の基準です。演奏テンポを空欄にすると原曲の時間を保ちます。手入力は詳細設定から変更できます。</p>
+</fieldset></section>
 <label>楽譜をいくつのパートに分けるか<select id="parts">
 <option value="1">1パート</option>
 <option value="2">2パート</option>
@@ -211,6 +221,6 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261224-six"></script>
+<script defer id="app-script" src="./app.js?v=20261224-ensemble2"></script>
 </html>
 

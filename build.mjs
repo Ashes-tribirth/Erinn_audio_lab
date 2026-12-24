@@ -1,6 +1,7 @@
 import {build} from 'esbuild';
 import {mkdir,cp,copyFile} from 'node:fs/promises';
 await mkdir('dist',{recursive:true});
+await import('./build-beat.mjs');
 await cp('soundfont','dist/soundfont',{recursive:true,filter:path=>!path.endsWith(".sh")});
 await copyFile('node_modules/spessasynth_lib/dist/spessasynth_processor.min.js','dist/soundfont/processor.js');
 await copyFile('node_modules/spessasynth_lib/LICENSE','dist/soundfont/SPESSASYNTH-LICENSE.txt');
