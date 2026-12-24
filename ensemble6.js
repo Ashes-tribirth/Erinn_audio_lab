@@ -1,23 +1,12 @@
 import {lead6,prepareLead6} from './lead6.js';
 import {harmony6} from './harmony6.js';
 import {encode,parseMML} from './arrange.js';
+import {projectLine} from './lead-grid.js';
 
 // Use one clock for all six parts. Preserve silence and avoid inventing
 // attacks when an observation straddles two grid cells.
-function writeLine(line,bpm,play,volume){
- const ticks=s=>12*Math.round(s*bpm/15);
- const events=[];
- for(const n of line){
-  if(!Number.isInteger(n.pitch)||n.pitch<28||n.pitch>101||!(n.duration>0))continue;
-  const start=Math.max(0,ticks(n.start));
-  const end=Math.max(start+12,ticks(n.start+n.duration));
-  const last=events.at(-1);
-  if(last&&last.start===start){
-   if(last.end>=end)continue;
-   events.pop();
-  }else if(last&&last.end>start)last.end=start;
-  events.push({pitch:n.pitch,start,end});
- }
+function writeLine(line,bpm,play,volume,refine=false){
+ const {events}=projectLine(line,bpm,refine);
  return events.length?encode({volume,events},0,events.at(-1).end,play):'';
 }
 // Keep raw mixture evidence for the existing DP. Only the render path has
@@ -46,8 +35,21 @@ export function ordinarySolo(filtered,ordinary){
  if(parseMML(normal[0].mml).length!==ordered.length)return null;
  return normal;
 }
-export function ensemble6({raw,evidence,rows},bpm,play=bpm){
- const lead=lead6(raw,bpm,evidence);
- const harmony=harmony6(rows,bpm,lead);
- return [lead,...harmony].map((line,i)=>writeLine(line,bpm,play,[15,11,10,10,9,12][i]));
+// Select the source-time line exactly once, using the initially proposed
+// source clock (not later notation/playback choices). This preserves the
+// existing DP without tuning its weights or pretending it is beat-free.
+export function selectEnsembleLead(cache,sourceClock){
+ if(!cache.leadSelection){
+  if(!Number.isFinite(sourceClock)||sourceClock<=0)throw Error('旋律選択の基準テンポが不正です。');
+  const notes=lead6(cache.raw,sourceClock,cache.evidence).map(n=>Object.freeze(n));
+  cache.leadSelection=Object.freeze({bpm:sourceClock,notes:Object.freeze(notes)});
+ }
+ return cache.leadSelection;
+}
+export function ensemble6(cache,bpm,play=bpm){
+ // Explicit source clock is bound by the application before the first render.
+ // Preserve API compatibility for standalone consumers: first call anchors.
+ const lead=selectEnsembleLead(cache,bpm).notes;
+ const harmony=harmony6(cache.rows,bpm,lead);
+ return [lead,...harmony].map((line,i)=>writeLine(line,bpm,play,[15,11,10,10,9,12][i],i===0));
 }

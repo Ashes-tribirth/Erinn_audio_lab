@@ -1,6 +1,7 @@
 import {diagnosePolyphony,repairPolyphonyVoices} from './polyphony-cap.js';
-import {ensemble6,prepareEnsemble,ordinarySolo} from './ensemble6.js';
+import {ensemble6,prepareEnsemble,ordinarySolo,selectEnsembleLead} from './ensemble6.js';
 import {diagnoseLeadTempo} from './lead-tempo-diagnostic.mjs';
+import {projectLine} from './lead-grid.js';
 import {spectrum} from './backing.js';
 import {beatThis,clockConflict} from './tempo6.js';
 import {separate} from './six-lines.js';
@@ -340,7 +341,9 @@ function render(){
  if(ensembleEnabled){
   if(!ensembleCache||!audioOnly||files.length!==1||Number(el('parts').value)!==6||mode!=='normal'||el('method').value!=='ai')
    throw Error('標準AI・音源1つ・6パート・標準編曲を選択してください。');
-  const gridBpm=override||(clockConflict(ensembleCache.candidate,inferred)?inferred:ensembleCache.candidate)||inferred;
+  const initialClock=(clockConflict(ensembleCache.candidate,inferred)?inferred:ensembleCache.candidate)||inferred;
+  const selection=selectEnsembleLead(ensembleCache,initialClock);
+  const gridBpm=override||initialClock;
   const performanceBpm=Math.round(Number(el('tempo').value)||gridBpm);
   if(performanceBpm<32||performanceBpm>255)throw Error('演奏テンポは32〜255です。');
   if(ensembleCache.current!==inferred){
@@ -362,8 +365,12 @@ function render(){
    ??buttons.find(b=>matches(b)&&b.dataset.clock===defaultChoice)??buttons.find(matches);
   for(const b of buttons)b.setAttribute('aria-pressed',String(b===selected));
   el('six-result').textContent='統合試験 ／ 分割前の音数 '+mmls.map(s=>parseMML(s).length).join(' / ')+' ／ 文字数 '+mmls.map(s=>s.length).join(' / ');
+  if(!solo){
+   const unresolved=projectLine(selection.notes,gridBpm,true).removed.sameGrid.length;
+   if(unresolved)el('six-result').append(dom('p','注意：32分の精度でも同じ枠になる旋律音が '+unresolved+' 音あり、現在の拍では表現できません。拍の候補を切り替えて比較できます。'));
+  }
   if(ensembleTraceEnabled){
-   let line='選択段階診断（集計のみ、音源・個別音は保存しません） ';
+   let line='選択段階診断（選択固定 '+selection.bpm+' BPM、集計のみ、音源・個別音は保存しません） ';
    try{
     line+=solo?'単旋律保護の通常経路（この比較対象外）':!ensembleCache.candidate||ensembleCache.candidate===inferred?'異なる拍候補なし':JSON.stringify(diagnoseLeadTempo(ensembleCache,ensembleCache.candidate,inferred));
    }catch{line+='診断できませんでした。';}
