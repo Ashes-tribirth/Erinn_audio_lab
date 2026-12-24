@@ -148,6 +148,13 @@
 <div id="backing-report" style="white-space:pre-line;overflow-wrap:anywhere"></div>
 </fieldset>
 <div id="six-result"></div><p id="summary"></p>
+<fieldset id="polyphony-panel" hidden>
+ <legend>発音枠（暫定診断）</legend>
+ <p>プレイヤー検証に基づく仮の8発音・余韻0.3秒。ピアノは音域4枠、他楽器は範囲不明のため同じ楽器につき1枠で保守的に確認します。設定はゲームで使う楽器に合わせてください。</p>
+ <p id="polyphony-status" role="status"></p>
+ <button type="button" id="polyphony-repair" hidden>超過する場合だけ伴奏を短縮する（任意）</button>
+ <button type="button" id="polyphony-undo" hidden>短縮前の楽譜に戻す</button>
+</fieldset>
 <p id="fold-summary" hidden></p>
 <details id="ghost-review" hidden><summary id="ghost-count"></summary><p>音を戻しても、採譜はやり直しません。</p><div id="ghost-rows"></div></details>
 <p id="preview-status" role="status" aria-live="polite"></p>
@@ -221,6 +228,6 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261224-ensemble4"></script>
+<script defer id="app-script" src="./app.js?v=20261224-ensemble4-cap"></script>
 </html>
 

@@ -1,3 +1,4 @@
+import {diagnosePolyphony,repairPolyphonyVoices} from './polyphony-cap.js';
 import {ensemble6,prepareEnsemble} from './ensemble6.js';
 import {spectrum} from './backing.js';
 import {beatThis,clockConflict} from './tempo6.js';
@@ -118,7 +119,7 @@ allInstruments.onchange=()=>{
  scoreRevision++;
  for(let i=0;i<6;i++)changeVoice(voiceKey(0,i),defaultInstrument);
  for(const control of el('voices').querySelectorAll('[data-voice-key]'))control.value=defaultInstrument;
- persist();
+ updatePolyphony();persist();
 };
 const voiceInstruments = new Map(), voiceVolumes = new Map();
 const {play, stop, changeVoice} = createPreview({
@@ -683,6 +684,43 @@ function changeMelodyRole(index, undo=false) {
   if(pages.length)showPage();else renderVoices();
   status(undo?'メロディ欄の入れ替えを戻しました。':'全ページで和音'+index+'とメロディを入れ替えました。音・試聴楽器・音量は各パートのままです。');
 }
+// Trial-only conservative voice-occupancy inspection (not a verified game rule).
+let polyphonyUndo=null;
+function polyphonyInput(){
+ const shown=voices.slice(0,appliedParts);
+ return {shown,bpm:Math.round(playBpm),instruments:shown.map(v=>voiceInstruments.get(voiceKey(0,v.index))??defaultInstrument),volumes:shown.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)};
+}
+function updatePolyphony(){
+ if(!ensembleEnabled)return;
+ const panel=el('polyphony-panel'), apply=el('polyphony-repair'), undo=el('polyphony-undo');
+ panel.hidden=!voices.length;
+ if(polyphonyUndo?.revision!==scoreRevision)polyphonyUndo=null;
+ undo.hidden=!polyphonyUndo||converting;
+ apply.hidden=true;
+ if(!voices.length)return;
+ try{
+  const {shown,instruments}=polyphonyInput(), result=diagnosePolyphony(shown.map(v=>parseMML(v.mml)),{instruments});
+  const detail=result.groups.map(g=>g.group.replace('piano:piano:','ピアノ MIDI ')+': '+g.max).join(' ／ ');
+  el('polyphony-status').textContent=(pages.length?'表示中のページ（ページ間余韻は対象外） ／ ':'')+
+   '最大占有 '+result.max+' ／ 8超の発音開始 '+result.over+'件'+(detail?' ／ '+detail:'');
+  if(result.over&&pages.length)el('polyphony-status').textContent+='。修正は全曲表示でのみ可能です。';
+  apply.hidden=!result.over||!!pages.length||!!originalScore||!!priorArrangement||!!polyphonyUndo||converting||hasEdits();
+ }catch{el('polyphony-status').textContent='この譜面の発音枠を検査できません。'}
+}
+el('polyphony-repair').onclick=()=>{
+ if(!ensembleEnabled||converting||pages.length||originalScore||priorArrangement||polyphonyUndo||hasEdits())return;
+ const {shown,bpm,instruments,volumes}=polyphonyInput(),result=repairPolyphonyVoices(shown,bpm,volumes,{instruments});
+ if(!result.applied){status('修正できる空きがありません。元のMMLを保持しました。');return;}
+ stop();scoreRevision++;
+ const original=voices.map(v=>({...v}));
+ clearNoteEdits();voices=[...result.voices,...voices.slice(appliedParts)];
+ polyphonyUndo={revision:scoreRevision,original};
+ renderVoices();status('伴奏 '+result.shortened+'音を短縮しました。発音開始・音程・音量・パート・演奏時間は変えていません。');
+};
+el('polyphony-undo').onclick=()=>{
+ if(!ensembleEnabled||converting||!polyphonyUndo||polyphonyUndo.revision!==scoreRevision)return;
+ const before=polyphonyUndo.original;polyphonyUndo=null;stop();scoreRevision++;clearNoteEdits();voices=before;renderVoices();status('修正直前のMMLに戻しました。');
+};
 function renderVoices(persistChanges=true){
  el('voices').replaceChildren();
  renderGhostReview();
@@ -703,14 +741,14 @@ function renderVoices(persistChanges=true){
   ta.value=voice.mml;
   const instrument=select(previewInstruments,voiceInstruments.get(key));
   instrument.setAttribute('aria-label',label+'の試聴楽器');
-  instrument.onchange=()=>{scoreRevision++;changeVoice(key,instrument.value);syncInstrumentSelector();persist()};
+  instrument.onchange=()=>{scoreRevision++;changeVoice(key,instrument.value);syncInstrumentSelector();updatePolyphony();persist()};
   instrument.dataset.voiceKey=key;
   const over=voice.mml.length>2400;tooLong ||= over;rangeProblem ||= voice.outOfRange;
   const heading=dom('strong'),overflow=dom('p','2,400文字を超えています。このままではゲーム内の欄に収まりません。');
   const copy=action('コピー',async()=>{try{await navigator.clipboard.writeText(voice.mml);if(ta.isConnected)status(label+'をコピーしました。')}catch{if(!ta.isConnected)return;ta.focus();ta.select();status('楽譜を選択しました。コピーを選んでください。')}});
   function refreshCount(){const excessive=voice.mml.length>2400;heading.textContent=label+'　'+voice.mml.length+' / 2400文字'+(excessive?'（上限超過）':'');overflow.hidden=!excessive;copy.disabled=excessive||!voice.mml;updateRebalanceVisibility();}
   const volume=dom('input');volume.type='range';volume.min='0';volume.max='15';volume.value=String(voiceVolumes.get(key));volume.setAttribute('aria-label',label+'の音量');
-  const value=dom('span',volume.value);volume.oninput=()=>{scoreRevision++;voiceVolumes.set(key,Number(volume.value));value.textContent=volume.value;voice.mml=scaleVolume(voice.reference,Number(volume.value));ta.value=voice.mml;refreshCount();status(label+'の音量を変更しました。次の試聴から反映されます。')};
+  const value=dom('span',volume.value);volume.oninput=()=>{scoreRevision++;voiceVolumes.set(key,Number(volume.value));value.textContent=volume.value;voice.mml=scaleVolume(voice.reference,Number(volume.value));ta.value=voice.mml;refreshCount();updatePolyphony();status(label+'の音量を変更しました。次の試聴から反映されます。')};
   volume.onchange=persist;
   const volumeField=field('音量（次の試聴から反映）',volume);volumeField.append(value);refreshCount();
   box.append(heading,field('試聴楽器',instrument),volumeField,ta,copy,action('試聴',()=>play(parseMML(voice.mml).map(n=>({...n,voiceKey:key})))),action('MML保存',()=>save(voice.mml,'text/plain','erinn-'+label+fileSuffix()+'.mml')),overflow);
@@ -724,7 +762,7 @@ function renderVoices(persistChanges=true){
   el('voices').append(box);
  }
  syncInstrumentSelector();
- el('result').hidden=false;updateRebalanceVisibility();renderNoteEditor();pianoRoll.render();if(persistChanges)persist();
+ el('result').hidden=false;updateRebalanceVisibility();renderNoteEditor();pianoRoll.render();updatePolyphony();if(persistChanges)persist();
  status(tooLong?'2,400文字を超えているパートがあります。':rangeProblem?'楽譜ができました。一部の音はゲーム内で高さが変わる場合があります。':'楽譜ができました。');
 }
 function original(file){const p=dom('div');p.append(dom('strong',file.name));if(!/\.midi?$/i.test(file.name)){const a=dom('audio');a.controls=true;a.preload='none';a.src=URL.createObjectURL(file);urls.push(a.src);a.onplay=stop;p.append(a)}el('original').append(p)}
@@ -733,6 +771,7 @@ function setConverting(active){
  if(ensembleEnabled)el("ensemble-clock").disabled=active;
  for(const id of conversionControls)el(id).disabled=active;
  if(!active)updateModeHint();
+ updatePolyphony();
 }
 let converting=false;
 async function convert(){
@@ -910,7 +949,7 @@ async function choose(list){
  urls=[];clearPages();clearNoteEdits();files=list;ensembleCache=null;el('ensemble-clock').hidden=true;envelope=null;pulse=null;notes=[];restoredGhosts.clear();removedGhosts=[];foldedCount=null;voices=[];sourceKey='';
  el('tempo').value='';el('source-tempo').value='';appliedSourceTempo=0;
  el('source-selection').textContent=list.length===1?list[0].name:list.length+'件の音源を選択中';
- el('original').replaceChildren();el('result').hidden=true;
+ el('original').replaceChildren();el('result').hidden=true;updatePolyphony();
  el('switch-spectral').hidden=el('switch-ai').hidden=true;
  for(const file of files)original(file);
  updateModeHint();
