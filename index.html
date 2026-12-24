@@ -44,6 +44,10 @@
 <section class="panel settings-panel" aria-labelledby="conversion-settings">
 <div class="panel-heading"><span class="step-no" aria-hidden="true">02</span><h2 id="conversion-settings">変換の設定</h2></div>
 <div class="grid">
+<section id="six-panel" hidden>
+<label class="check-setting"><input id="six-on" type="checkbox" checked>主旋律＋伴奏5線を分ける（試験）</label>
+<p>音源1つ・標準AI・標準編曲・6パートで使用。和音1〜4は高い順の伴奏、和音5は低音。音が足りない欄は休みます。16分音符単位、各欄の音量は固定、E1〜F7外は除外します。詳細設定のリズム、強弱、短音、旋律優先、音域折り返しは適用しません。外して設定を反映すると通常編曲と比較できます。</p>
+</section>
 <label>楽譜をいくつのパートに分けるか<select id="parts">
 <option value="1">1パート</option>
 <option value="2">2パート</option>
@@ -133,7 +137,7 @@
 <p id="compare-detail" role="status"></p>
 <div id="backing-report" style="white-space:pre-line;overflow-wrap:anywhere"></div>
 </fieldset>
-<p id="summary"></p>
+<div id="six-result"></div><p id="summary"></p>
 <p id="fold-summary" hidden></p>
 <details id="ghost-review" hidden><summary id="ghost-count"></summary><p>音を戻しても、採譜はやり直しません。</p><div id="ghost-rows"></div></details>
 <p id="preview-status" role="status" aria-live="polite"></p>
@@ -207,6 +211,6 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261224-backing"></script>
+<script defer id="app-script" src="./app.js?v=20261224-six"></script>
 </html>
 

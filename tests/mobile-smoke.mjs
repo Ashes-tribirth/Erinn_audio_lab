@@ -325,6 +325,23 @@ try{
   }
   await trial.close();
  }
+ {
+  const six=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  six.on('pageerror',e=>errors.push(e.message));
+  await six.goto('http://127.0.0.1:'+port+'/?six=1');
+  assert.equal(await six.inputValue('#parts'),'6');
+  await six.setInputFiles('#files',{name:'scale.wav',mimeType:'audio/wav',buffer:bytes});
+  await six.locator('#original audio').waitFor({state:'attached'});
+  await six.click('#rebuild');
+  await six.locator('#six-result').filter({hasText:'6声試験'}).waitFor({timeout:45000});
+  const sixParts=await six.locator('#voices textarea').evaluateAll(xs=>xs.map(x=>x.value));
+  assert.equal(sixParts.length,6);
+  assert.ok(parseMML(sixParts[0]).length>0);
+  await six.uncheck('#six-on');
+  await six.click('#rebuild');
+  await six.locator('#six-result').filter({hasText:'通常'}).waitFor();
+  await six.close();
+ }
  await stageAndConvert('single-line.wav','audio/wav',bytes,()=>page.selectOption('#method','ai'));
  await page.locator('#summary').filter({hasText:/11音を採譜/}).waitFor({state:'visible',timeout:45000});
  assert.match(await page.innerText('#summary'),/推定 120 BPM ／ 演奏 120 BPM/);

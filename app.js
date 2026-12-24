@@ -1,3 +1,4 @@
+import {separate} from './six-lines.js';
 import {compose} from './backing.js';
 import {measure,describe} from './backing-report.js';
 import {inspectBass,sustainBass} from './sustain.js';
@@ -24,6 +25,11 @@ import {decodeMono} from './audio-input.js';
 import {regroupInWorker} from './rebalance-client.js';
 
 const compareEnabled=new URLSearchParams(location.search).get('compare')==='1';
+const sixEnabled=!compareEnabled&&new URLSearchParams(location.search).get('six')==='1';
+if(sixEnabled){
+ el('six-panel').hidden=false;
+ el('parts').value='6';
+}
 const compareSelect=el('compare-variant');
 el('open-score-compare').hidden=compareEnabled;
 el('leave-score-compare').hidden=!compareEnabled;
@@ -315,11 +321,19 @@ function render(){
   Object.assign(compareTrace,{variant:compareVariant,raw:notes.length,filtered:filtered.notes.length,sourceFingerprint:compareFingerprint(filtered.notes),ridgeLead:parts?.lead.length??null,bpm:inferred});
  }
  const playback=manual||inferred;
- if(tryTempoCorrection&&manual&&manual!==inferred)nextScore=applyPlaybackTempo(nextScore,Math.round(manual));
+ if(sixEnabled&&el('six-on').checked){
+  if(!audioOnly||files.length!==1||count!==6||mode!=='normal'||el('method').value!=='ai')
+   throw Error('6声試験には音源1つ・6パート・標準編曲・標準AIを選んでください。');
+  const parts=separate(filtered.notes,inferred,Math.round(playback));
+  if(!parts[0])throw Error('旋律を検出できません。6声試験をオフにして通常の編曲に戻せます。');
+  nextScore=parts.map((mml,index)=>({mml,index,outOfRange:false}));
+ }
+ if(!(sixEnabled&&el("six-on").checked)&&tryTempoCorrection&&manual&&manual!==inferred)nextScore=applyPlaybackTempo(nextScore,Math.round(manual));
  removedGhosts=filtered.removed;
  foldedCount=pitchRanges?nextScore.reduce((sum,v)=>sum+(v.folded??0),0):null;
  appliedMode=mode;arrangementBpm=inferred;playBpm=playback;appliedParts=count;appliedSourceTempo=override;
  clearPages();clearNoteEdits();voices=nextScore;renderVoices();
+ if(sixEnabled)el('six-result').textContent=(el('six-on').checked?'6声試験':'通常')+' ／ 分割前の各欄の音数 '+voices.slice(0,count).map(v=>parseMML(v.mml).length).join(' / ');
 }
 const pianoRoll=setupPianoRoll({
  panel:el('piano-roll'),
@@ -915,7 +929,7 @@ restore.onclick=async()=>{
  restore.hidden=true;renderVoices(!draft.split);
  if(draft.split)await splitForGame(true);
 };
-if(compareEnabled){auto.disabled=true;auto.closest('label').hidden=true;saved.textContent='比較中の譜面は自動保存しません。必要な候補は下のMML保存を使ってください。';}
+if(compareEnabled||sixEnabled){auto.disabled=true;auto.closest('label').hidden=true;saved.textContent='比較中の譜面は自動保存しません。必要な候補は下のMML保存を使ってください。';}
 else{
  try{auto.checked=localStorage.getItem('erinn:auto')==='1'}catch{}
  if(readDraft())restore.hidden=forget.hidden=false;

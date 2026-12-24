@@ -1,3 +1,4 @@
+import "./six-lines.mjs";
 import assert from 'node:assert/strict';
 import {spectrum,compose} from '../backing.js';
 import {measure} from '../backing-report.js';

@@ -338,7 +338,7 @@ function compactToken(symbol,ticks,def){
 // Minimize total characters across changes of the default note length.
 // For each possible L, either retain it or switch from the cheapest prefix.
 // Backtrack once, keeping length changes outside tied groups.
-function encode(v,start,end,bpm,grid){
+export function encode(v,start,end,bpm,grid){
  const original=encodeOriginal(v,start,end,bpm,grid);
  const groups=[];
  let cursor=start,octave=null;
