@@ -1,0 +1,11 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {arrange,parse} from './erinn-mml-engine.mjs';
+const [file,bpm,mode,output]=process.argv.slice(2);
+const notes=JSON.parse(await readFile(file,'utf8')).filter(n=>!n.is_drum&&n.offset>n.onset&&(mode==='bass'?n.program>=32&&n.program<=39:true));
+const list=notes.map(n=>({pitch:n.pitch,start:n.onset,duration:n.offset-n.onset,velocity:.7,track:'bass:model'})).sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
+const m=arrange(list,+bpm,+bpm,1,'normal',0,false,false,'standard',false)[0]?.mml??'';
+const p=parse(m).map(n=>({start:n.start,duration:n.duration,pitch:n.pitch}));
+const reps=a=>a.filter((x,i)=>i&&x.pitch===a[i-1].pitch&&x.start-a[i-1].start<=.2500001).length;
+console.log(JSON.stringify({mode,rawNotes:list.length,rawRepeat:reps(list),rawShort:list.filter(n=>n.duration<=.1250001).length,outputNotes:p.length,outputRepeat:reps(p),outputShort:p.filter(n=>n.duration<=.1250001).length,chars:m.length,programs:[...new Set(notes.map(n=>n.program))]}));
+await writeFile(output+'.raw.private.json',JSON.stringify(list));
+await writeFile(output+'.output.private.json',JSON.stringify(p));
