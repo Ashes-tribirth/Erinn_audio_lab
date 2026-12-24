@@ -17,12 +17,20 @@ function compare(ref,candidate){
  const refSound=n.match+n.refOnly+n.wrongPitch;const candSound=n.match+n.candidateOnly+n.wrongPitch;
  return {frameSeconds:n,samePitchClassDifferentOctaveSeconds:sameClassWrong/100,octaveDeltaSeconds:Object.fromEntries(Object.entries(octaveDelta).map(([k,v])=>[k,v/100])),framePrecision:round(n.match/candSound),frameRecall:round(n.match/refSound),frameF1:round(2*n.match/(refSound+candSound)),onsetMatch50ms:matches(.05),onsetMatch125ms:matches(.125)}
 }
+// Accompaniment aggregate across lanes; track identity not assumed; distinct pitch-time pairs.
+function compareBacking(ref,candidate,ratio=1){
+ const N=Math.ceil(Math.max(...ref.map(v=>v.duration*ratio),...candidate.map(v=>v.duration))*100)
+ const frame=(parts,r)=>{const arr=Array.from({length:N},()=>new Set());for(const p of parts)for(const e of p.notes){const lo=Math.max(0,Math.ceil(e.start*r*100-.5)),hi=Math.min(N,Math.ceil((e.start+e.duration)*r*100-.5));for(let i=lo;i<hi;i++)arr[i].add(e.pitch)}return arr}
+ const a=frame(ref,ratio),b=frame(candidate,1);let exact=0,refOnly=0,candOnly=0,refPitchClassSupported=0,refTotal=0;
+ for(let i=0;i<N;i++){const chroma=new Set([...b[i]].map(p=>p%12));for(const p of a[i]){refTotal++;if(b[i].has(p))exact++;else refOnly++;if(chroma.has(p%12))refPitchClassSupported++}for(const p of b[i])if(!a[i].has(p))candOnly++}
+ return {exactPitchSeconds:exact/100,referenceOnlyPitchSeconds:refOnly/100,candidateOnlyPitchSeconds:candOnly/100,referencePitchClassSupportSeconds:refPitchClassSupported/100,referencePitchSeconds:refTotal/100,frameF1:round(2*exact/(2*exact+refOnly+candOnly))}
+}
 const retempo=(p,ratio)=>({...p,duration:p.duration*ratio,notes:p.notes.map(n=>({...n,start:n.start*ratio,duration:n.duration*ratio}))});
 const [refPath,...paths]=process.argv.slice(2);const r=readReferenceMML(fs.readFileSync(refPath,'utf8'));
 const result={reference:r.map(stats),candidates:[]};
 for(const path of paths){let source=fs.readFileSync(path,'utf8'),p;
  if(source.trim().startsWith('{')){const doc=JSON.parse(source);p=doc.parts.map(t=>parsePart(t,doc.trace?.bpm??82))}
  else p=readReferenceMML(source);
- result.candidates.push({name:path.split('/').at(-1),parts:p.map(stats),melodyVersusReference:compare(r[0],p[0]),referenceAt81BPM:compare(retempo(r[0],82/81),p[0])})
+ result.candidates.push({name:path.split('/').at(-1),parts:p.map(stats),melodyVersusReference:compare(r[0],p[0]),referenceAt81BPM:compare(retempo(r[0],82/81),p[0]),backingVersusReference:compareBacking(r.slice(1),p.slice(1)),backingReferenceAt81:compareBacking(r.slice(1),p.slice(1),82/81)})
 }
 console.log(JSON.stringify(result,null,2))
