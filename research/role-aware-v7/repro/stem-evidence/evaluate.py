@@ -56,6 +56,26 @@ def pitch_for(cmnd,tol):
     midi[ok]=np.rint(69+12*np.log2(16000/lag[ok]/440)).astype(int)
     return midi,ok
 
+def trajectory_stats(midi,periodic):
+    # Runs of high-periodicity frames, not note events. No gap filling.
+    a,b=runs(periodic); lengths=b-a
+    strict=[]; tolerance=[]
+    for l,h in zip(a,b):
+        seg=midi[l:h]
+        edges=np.flatnonzero(np.diff(seg)!=0)+1
+        strict.extend(np.diff(np.r_[0,edges,len(seg)]).tolist())
+        k=0
+        for j in range(1,len(seg)):
+            if abs(seg[j]-seg[k])>1:
+                tolerance.append(j-k);k=j
+        tolerance.append(len(seg)-k)
+    def summary(x):
+        x=np.asarray(x)
+        return {'count':int(len(x)),'median_s':float(np.median(x)*.01) if len(x) else None,
+                'at_least_130ms':int((x>=13).sum()),'at_least_250ms':int((x>=25).sum()),
+                'at_least_500ms':int((x>=50).sum()),'total_s':float(x.sum()*.01)}
+    return {'periodic_runs':summary(lengths),'exact_midi_runs':summary(strict),'within_one_semitone_runs':summary(tolerance)}
+
 def stats(rmsdb,cmnd,flux,notes=None,block_seconds=None):
     n=len(rmsdb); out=[]
     occ=None; repeats=[]
@@ -75,7 +95,8 @@ def stats(rmsdb,cmnd,flux,notes=None,block_seconds=None):
             row=dict(dbfs=db,yin_threshold=tol,duration_s=n*.01,audible_s=float(audible.sum()*.01),
                      confidently_periodic_s=float(periodic.sum()*.01),
                      audible_unclassified_s=float((audible&~periodic).sum()*.01),
-                     quiet_gap_ge_125ms_count=int(g.sum()),quiet_gap_ge_125ms_s=float((b[g]-a[g]).sum()*.01))
+                     quiet_gap_ge_125ms_count=int(g.sum()),quiet_gap_ge_125ms_s=float((b[g]-a[g]).sum()*.01),
+                     trajectory=trajectory_stats(midi,periodic))
             if notes is not None:
                 # No candidate 'note-on' confidence assigned from quiet frames.
                 # Spectral flux is a sensitivity analysis, not ground truth.
@@ -120,6 +141,7 @@ def main():
         # Pure feature-array test; no synthesized audio or generated score.
         rms=np.array([-60]*20+[-15]*30+[-60]*20,float);c=np.ones((70,321));c[20:50,50]=.05;f=np.zeros(70)
         r=stats(rms,c,f,[(.2,.5,round(69+12*np.log2(320/440)))])['sensitivity'][0]
+        assert r['trajectory']['exact_midi_runs']['at_least_250ms']==1
         assert r['quiet_gap_ge_125ms_count']==2 and abs(r['periodic_match_s']-.3)<1e-8 and r['periodic_missing_s']==0
         print(json.dumps({'feature_test':'pass','no_audio_generated':True}));return
     notes=None
