@@ -1,0 +1,7 @@
+// Read existing score; aggregate concurrency/rest, never emit notes.
+import fs from 'node:fs';import {readReferenceMML} from './reference-reader.mjs';
+const [src,beginText,endText]=process.argv.slice(2);const begin=Number(beginText),end=Number(endText);if(!src||!Number.isFinite(begin)||!Number.isFinite(end)||begin<0||end<=begin)throw Error('usage: source begin end'); const parts=readReferenceMML(fs.readFileSync(src,'utf8'));
+const fps=100,N=Math.ceil(Math.max(...parts.map(p=>p.duration))*fps);
+const grid=parts.map(p=>{const g=new Int16Array(N);g.fill(-1);for(const n of p.notes){if(n.velocity===0)continue;g.fill(n.pitch,Math.max(0,Math.ceil(n.start*fps-.5)),Math.min(N,Math.ceil((n.start+n.duration)*fps-.5)))}return g;});
+function hist(lo,hi){const n=[0,0,0,0,0,0],lead=[0,0,0,0,0,0],rest=[0,0,0,0,0,0],distinct=[0,0,0,0,0,0],on=Array(parts.length).fill(0);for(let k=lo;k<hi;k++){let a=grid.slice(1).map(x=>x[k]).filter(x=>x>=0);n[a.length]++;(grid[0][k]>=0?lead:rest)[a.length]++;distinct[new Set(a).size]++;grid.forEach((g,i)=>{if(g[k]>=0)on[i]++})}const secs=x=>x.map(v=>v/fps);return {durationS:(hi-lo)/fps,accompanimentSimultaneousLaneS:secs(n),accompanimentSimultaneousDuringLeadS:secs(lead),accompanimentSimultaneousDuringRestS:secs(rest),distinctAccompPitchesS:secs(distinct),laneActiveS:secs(on)}}
+console.log(JSON.stringify({full:hist(0,N),segmentNative:hist(Math.min(N,Math.round(begin*fps)),Math.min(N,Math.round(end*fps)))},null,2));
