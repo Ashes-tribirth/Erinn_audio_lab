@@ -5,8 +5,8 @@ import {projectLine} from './lead-grid.js';
 
 // Use one clock for all six parts. Preserve silence and avoid inventing
 // attacks when an observation straddles two grid cells.
-function writeLine(line,bpm,play,volume,refine=false){
- const {events}=projectLine(line,bpm,refine);
+function writeLine(line,bpm,play,volume,refine=false,pitchRange=undefined){
+ const {events}=projectLine(line,bpm,refine,pitchRange);
  return events.length?encode({volume,events},0,events.at(-1).end,play):'';
 }
 // Keep raw mixture evidence for the existing DP. Only the render path has
@@ -46,10 +46,10 @@ export function selectEnsembleLead(cache,sourceClock){
  }
  return cache.leadSelection;
 }
-export function ensemble6(cache,bpm,play=bpm){
+export function ensemble6(cache,bpm,play=bpm,leadRange=null){
  // Explicit source clock is bound by the application before the first render.
  // Preserve API compatibility for standalone consumers: first call anchors.
  const lead=selectEnsembleLead(cache,bpm).notes;
  const harmony=harmony6(cache.rows,bpm,lead);
- return [lead,...harmony].map((line,i)=>writeLine(line,bpm,play,[15,11,10,10,9,12][i],i===0));
+ return [lead,...harmony].map((line,i)=>writeLine(line,bpm,play,[15,11,10,10,9,12][i],i===0,i===0?leadRange:undefined));
 }

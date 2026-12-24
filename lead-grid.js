@@ -1,14 +1,26 @@
 // Shared by the actual MML writer and aggregate projection diagnostic.
+import {foldPitch} from './pitch-range.js';
 const key=n=>n.pitch+'|'+n.start;
-const valid=n=>Number.isInteger(n.pitch)&&n.pitch>=28&&n.pitch<=101&&n.duration>0;
-export function projectLine(line,bpm,refine=false){
+// undefined = unchanged accompaniment policy; null = lead without folding;
+// a range object = the ordinary editor's opt-in per-note octave folding.
+export function projectLine(line,bpm,refine=false,pitchRange=undefined){
  const ticks=s=>Math.max(0,12*Math.round(s*bpm/15));
  const fine=s=>Math.max(0,6*Math.round(s*bpm*2/15));
  const removed={invalid:[],sameGrid:[]},eligible=[],events=[];
+ const invalidReasons={nonIntegerPitch:0,sourceMidiRange:0,unrepresentableMml:0,invalidTiming:0,accompanimentRange:0};
+ const foldedIds=new Set();
  let refinedCells=0,refinedNotes=0;
  for(const n of line){
-  if(valid(n))eligible.push(n);
-  else removed.invalid.push(key(n));
+  const pitch=foldPitch(n.pitch,pitchRange);
+  let reason=null;
+  if(!Number.isInteger(n.pitch))reason='nonIntegerPitch';
+  else if(n.pitch<0||n.pitch>127)reason='sourceMidiRange';
+  else if(!Number.isFinite(n.start)||n.start<0||!Number.isFinite(n.duration)||n.duration<=0)reason='invalidTiming';
+  else if(pitchRange===undefined&&(pitch<28||pitch>101))reason='accompanimentRange';
+  else if(pitch<12||pitch>127)reason='unrepresentableMml';
+  if(reason){removed.invalid.push(key(n));invalidReasons[reason]++;continue}
+  eligible.push(n);
+  if(pitch!==n.pitch)foldedIds.add(key(n));
  }
  function append(n,start,end){
   const id=key(n),last=events.at(-1);
@@ -16,7 +28,9 @@ export function projectLine(line,bpm,refine=false){
    if(last.end>=end){removed.sameGrid.push(id);return;}
    removed.sameGrid.push(last.id);events.pop();
   }else if(last&&last.end>start)last.end=start;
-  events.push({id,pitch:n.pitch,start,end});
+  // Source identity remains the original pitch and exact start. Folding
+  // affects only the emitted pitch, never the event key or timing.
+  events.push({id,pitch:foldPitch(n.pitch,pitchRange),start,end});
  }
  const groups=[];
  for(let i=0;i<eligible.length;){
@@ -49,5 +63,5 @@ export function projectLine(line,bpm,refine=false){
    append(n,onset,end);
   }
  }
- return {events,removed,refinedCells,refinedNotes};
+ return {events,removed,refinedCells,refinedNotes,invalidReasons,foldedCount:events.filter(n=>foldedIds.has(n.id)).length,outOfRange:events.some(n=>n.pitch<28||n.pitch>101)};
 }

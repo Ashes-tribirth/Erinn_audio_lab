@@ -351,12 +351,14 @@ function render(){
    showClocks(ensembleCache.candidate,inferred);
   }
   const solo=ordinarySolo(filtered.notes,()=>arrange(gridBpm,performanceBpm));
-  const mmls=solo?solo.map(v=>v.mml):ensemble6(ensembleCache,gridBpm,performanceBpm);
-  if(!mmls.some(Boolean))throw Error('演奏できる音を確認できませんでした。');
-  removedGhosts=solo?filtered.removed:[];foldedCount=solo&&pitchRanges?solo.reduce((sum,v)=>sum+(v.folded??0),0):null;appliedMode=mode;arrangementBpm=gridBpm;
+  const leadRange=pitchRanges?.[0]??null;
+  const leadProjection=solo?null:projectLine(selection.notes,gridBpm,true,leadRange);
+  const mmls=solo?solo.map(v=>v.mml):ensemble6(ensembleCache,gridBpm,performanceBpm,leadRange);
+  if(!mmls.some(Boolean))throw Error(leadProjection?.removed.invalid.length?'旋律にMMLで表現できない音が含まれます。音域の折り返し設定を確認してください。':'演奏できる音を確認できませんでした。');
+  removedGhosts=solo?filtered.removed:[];foldedCount=pitchRanges?(solo?solo.reduce((sum,v)=>sum+(v.folded??0),0):leadProjection.foldedCount):null;appliedMode=mode;arrangementBpm=gridBpm;
   playBpm=performanceBpm;appliedParts=6;appliedSourceTempo=override;
   clearPages();clearNoteEdits();
-  voices=solo??mmls.map((mml,index)=>({mml,index,outOfRange:false}));
+  voices=solo??mmls.map((mml,index)=>({mml,index,outOfRange:index===0&&leadProjection.outOfRange}));
   renderVoices();
   const defaultChoice=!ensembleCache.candidate||clockConflict(ensembleCache.candidate,inferred)?'現行':'Beat This!';
   const buttons=[...el('beat-options').children];
@@ -366,13 +368,15 @@ function render(){
   for(const b of buttons)b.setAttribute('aria-pressed',String(b===selected));
   el('six-result').textContent='統合試験 ／ 分割前の音数 '+mmls.map(s=>parseMML(s).length).join(' / ')+' ／ 文字数 '+mmls.map(s=>s.length).join(' / ');
   if(!solo){
-   const unresolved=projectLine(selection.notes,gridBpm,true).removed.sameGrid.length;
+   const unresolved=leadProjection.removed.sameGrid.length;
+   const invalid=leadProjection.removed.invalid.length;
+   if(invalid)el('six-result').append(dom('p','注意：MMLで表現できない範囲・形式の旋律音が '+invalid+' 音あり、出力できません。音域の折り返し設定をご確認ください。'));
    if(unresolved)el('six-result').append(dom('p','注意：32分の精度でも同じ枠になる旋律音が '+unresolved+' 音あり、現在の拍では表現できません。拍の候補を切り替えて比較できます。'));
   }
   if(ensembleTraceEnabled){
    let line='選択段階診断（選択固定 '+selection.bpm+' BPM、集計のみ、音源・個別音は保存しません） ';
    try{
-    line+=solo?'単旋律保護の通常経路（この比較対象外）':!ensembleCache.candidate||ensembleCache.candidate===inferred?'異なる拍候補なし':JSON.stringify(diagnoseLeadTempo(ensembleCache,ensembleCache.candidate,inferred));
+    line+=solo?'単旋律保護の通常経路（この比較対象外）':!ensembleCache.candidate||ensembleCache.candidate===inferred?'異なる拍候補なし':JSON.stringify(diagnoseLeadTempo(ensembleCache,ensembleCache.candidate,inferred,leadRange));
    }catch{line+='診断できませんでした。';}
    el('six-result').append(dom('pre',line));
   }
