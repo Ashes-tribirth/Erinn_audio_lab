@@ -302,12 +302,47 @@ function render(){
  const sourceInput=el('source-tempo'),useSource=mode!=='compact'&&audioOnly;
  if(useSource&&!sourceInput.validity.valid)throw Error('採譜テンポは32〜255の整数で指定してください。');
  const override=useSource?Number(sourceInput.value)||0:0;
+ const tryTempoCorrection=(!override||ensembleEnabled) && mode!=='compact' && audioOnly && (sourceBpm<70||sourceBpm>180);
+ if((mode==='compact'||tryTempoCorrection) && pulse===undefined)pulse=estimatePulse(envelope);
+ const bpm=mode==='compact'?(pulse||sourceBpm):(ensembleEnabled?sourceBpm:override||sourceBpm);
+ const manual=Number(el('tempo').value);
+ const tempo=manual||bpm;
+ if(tempo<32||tempo>255)throw Error('テンポは32〜255の範囲で設定してください。');
+ const count=ensembleEnabled?3:Number(el('parts').value),dynamic=el('dynamics').value==='on',minMs=Number(el('min-note').value);
+ const rhythm=el('rhythm').value;
+ const pitchRanges=el('fold-range').checked?Array.from({length:count},(_,i)=>editorPitchRange(voiceInstruments.get(voiceKey(0,i))??defaultInstrument)):null;
+ const filtered=suppressGhosts(notes,canSuppressGhosts()&&el('suppress-ghosts').checked,restoredGhosts);
+ if(canSuppressGhosts()&&el('sustain-bass').checked)filtered.notes=sustainBass(filtered.notes);
+ const arrange=(base,perform,gridBeatTicks)=>arrangeScore(filtered.notes,base,perform,count,mode,minMs,dynamic,el('method').value==='spectral',rhythm,audioOnly,canPreferLead()&&el('keep-lead').checked,gridBeatTicks,pitchRanges);
+ let nextScore, inferred=bpm;
+ // The ensemble's 'current' means the ordinary 3-part notation tempo,
+ // including its validated pulse correction. Do not recalculate any PCM.
+ if(!ensembleEnabled||tryTempoCorrection){
+  nextScore=mode==='compact'
+    ?compactScore(filtered.notes,bpm,Math.round(tempo),count,envelope,dynamic,minMs,pitchRanges)
+    :arrange(bpm,Math.round(tryTempoCorrection?bpm:tempo));
+  if(!ensembleEnabled&&!nextScore.some(v=>v.mml))throw Error('演奏できる音がありません。短い音を残すか、標準に戻してください。');
+  const corrected=tryTempoCorrection&&nextScore.some(v=>v.mml)?losslessTempoCorrection(nextScore,bpm,pulse,count):null;
+  if(corrected){
+   // A validated half/double correction changes what counts as a sixteenth.
+   // Change only the grid, not the voice allocation's time base.
+   const beatTicks=48*bpm/corrected.bpm;
+   const adjusted=rhythm==='standard'&&Number.isInteger(beatTicks/4)
+    ?losslessTempoCorrection(arrange(bpm,bpm,beatTicks),bpm,pulse,count):null;
+   nextScore=adjusted?.bpm===corrected.bpm?adjusted.voices:corrected.voices;
+  }
+  inferred=corrected?.bpm??bpm;
+ }
  if(ensembleEnabled){
   if(!ensembleCache||!audioOnly||files.length!==1||Number(el('parts').value)!==6||mode!=='normal'||el('method').value!=='ai')
    throw Error('標準AI・音源1つ・6パート・標準編曲を選択してください。');
-  const gridBpm=override||ensembleCache.candidate||sourceBpm;
+  const gridBpm=override||ensembleCache.candidate||inferred;
   const performanceBpm=Math.round(Number(el('tempo').value)||gridBpm);
   if(performanceBpm<32||performanceBpm>255)throw Error('演奏テンポは32〜255です。');
+  if(ensembleCache.current!==inferred){
+   ensembleCache.current=inferred;
+   showClocks(ensembleCache.candidate,inferred);
+  }
   const mmls=ensemble6(ensembleCache,gridBpm,performanceBpm);
   if(!mmls.some(Boolean))throw Error('演奏できる音を確認できませんでした。');
   removedGhosts=[];foldedCount=null;appliedMode=mode;arrangementBpm=gridBpm;
@@ -319,32 +354,6 @@ function render(){
   el('six-result').textContent='統合試験 ／ 分割前の音数 '+mmls.map(s=>parseMML(s).length).join(' / ')+' ／ 文字数 '+mmls.map(s=>s.length).join(' / ');
   return;
  }
- const tryTempoCorrection=!override && mode!=='compact' && audioOnly && (sourceBpm<70||sourceBpm>180);
- if((mode==='compact'||tryTempoCorrection) && pulse===undefined)pulse=estimatePulse(envelope);
- const bpm=mode==='compact'?(pulse||sourceBpm):(override||sourceBpm);
- const manual=Number(el('tempo').value);
- const tempo=manual||bpm;
- if(tempo<32||tempo>255)throw Error('テンポは32〜255の範囲で設定してください。');
- const count=Number(el('parts').value),dynamic=el('dynamics').value==='on',minMs=Number(el('min-note').value);
- const rhythm=el('rhythm').value;
- const pitchRanges=el('fold-range').checked?Array.from({length:count},(_,i)=>editorPitchRange(voiceInstruments.get(voiceKey(0,i))??defaultInstrument)):null;
- const filtered=suppressGhosts(notes,canSuppressGhosts()&&el('suppress-ghosts').checked,restoredGhosts);
- if(canSuppressGhosts()&&el('sustain-bass').checked)filtered.notes=sustainBass(filtered.notes);
- const arrange=(base,perform,gridBeatTicks)=>arrangeScore(filtered.notes,base,perform,count,mode,minMs,dynamic,el('method').value==='spectral',rhythm,audioOnly,canPreferLead()&&el('keep-lead').checked,gridBeatTicks,pitchRanges);
- let nextScore=mode==='compact'
-   ?compactScore(filtered.notes,bpm,Math.round(tempo),count,envelope,dynamic,minMs,pitchRanges)
-   :arrange(bpm,Math.round(tryTempoCorrection?bpm:tempo));
- if(!nextScore.some(v=>v.mml))throw Error('演奏できる音がありません。短い音を残すか、標準に戻してください。');
- const corrected=tryTempoCorrection?losslessTempoCorrection(nextScore,bpm,pulse,count):null;
- if(corrected){
-  // A validated half/double correction changes what counts as a sixteenth.
-  // Change only the grid, not the voice allocation's time base.
-  const beatTicks=48*bpm/corrected.bpm;
-  const adjusted=rhythm==='standard'&&Number.isInteger(beatTicks/4)
-   ?losslessTempoCorrection(arrange(bpm,bpm,beatTicks),bpm,pulse,count):null;
-  nextScore=adjusted?.bpm===corrected.bpm?adjusted.voices:corrected.voices;
- }
- let inferred=corrected?.bpm??bpm;
  if(compareEnabled){
   const ok=compareEligible(mode,count),normal=inferred,half=Math.round(normal/2);
   const parts=ok&&compareRidge?pickRidge(filtered.notes,compareRidge.path):null;
@@ -875,7 +884,6 @@ async function convertAttempt(method,sensitivity,list){
   sourceBpm=Math.min(255,Math.max(32,Math.round(midiTempo||estimateBpm(notes)||120)));
   if(ensembleEnabled){
    ensembleCache=prepared;
-   showClocks(prepared.candidate,sourceBpm);
   }
   await renderConversion();
   return false;

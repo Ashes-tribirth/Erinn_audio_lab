@@ -370,6 +370,27 @@ try{
   }
   await mix.close();
  }
+ // Exercise both worker outcomes against the same raw-60 / pulse-120 input.
+ for(const candidate of [null,60]){
+  const trial=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  trial.on('pageerror',e=>errors.push(e.message));
+  await trial.route('**/beat-this-worker.js',route=>route.fulfill({
+   contentType:'application/javascript',body:'self.onmessage=()=>self.postMessage('+JSON.stringify(candidate)+');'
+  }));
+  await trial.goto('http://127.0.0.1:'+port+'/?ensemble=1');
+  await trial.setInputFiles('#files',{name:'scale.wav',mimeType:'audio/wav',buffer:bytes});
+  await trial.locator('#original audio').waitFor({state:'attached'});
+  await trial.click('#rebuild');
+  await trial.locator('#six-result').filter({hasText:'統合試験'}).waitFor({timeout:45000});
+  const choices=trial.locator('#beat-options button');
+  assert.equal(await choices.nth(0).isEnabled(),candidate!==null);
+  assert.equal(await choices.nth(3).getAttribute('data-bpm'),'120');
+  assert.ok((await trial.innerText('#summary')).includes('演奏 '+(candidate??120)+' BPM'));
+  await choices.nth(3).click();
+  await trial.locator('#summary').filter({hasText:'演奏 120 BPM'}).waitFor();
+  console.log('Tempo regression',candidate,await trial.innerText('#beat-options'));
+  await trial.close();
+ }
  await stageAndConvert('single-line.wav','audio/wav',bytes,()=>page.selectOption('#method','ai'));
  await page.locator('#summary').filter({hasText:/11音を採譜/}).waitFor({state:'visible',timeout:45000});
  assert.match(await page.innerText('#summary'),/推定 120 BPM ／ 演奏 120 BPM/);
