@@ -4,6 +4,7 @@ export function spectrum(x,rate){
  const stride=Math.max(1,Math.floor(rate/4500)),sr=rate/stride,n=Math.round(sr*.24);
  const win=Float32Array.from({length:n},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/n));
  const coeff=Float64Array.from({length:49},(_,i)=>2*Math.cos(2*Math.PI*440*2**((i+28-69)/12)/sr));
+ const power=(a,b,c)=>Math.sqrt(Math.max(0,a*a+b*b-c*a*b))/n;
  const y=new Float32Array(n),rows=[];
  for(let k=0;k*rate<x.length*10;k++){
   let p=Math.round((k*.1+.05)*rate)-Math.floor(n/2)*stride;
@@ -12,11 +13,31 @@ export function spectrum(x,rate){
    for(let j=0;j<stride;j++)a+=x[p++]||0;
    y[i]=a*win[i]/stride;
   }
-  rows.push(Float32Array.from(coeff,c=>{
+  // Interleave four independent Goertzel recurrences. Each band keeps
+  // the original operation order and Float64 state until the final store.
+  const row=new Float32Array(coeff.length);
+  let j=0;
+  for(;j+3<coeff.length;j+=4){
+   const c0=coeff[j],c1=coeff[j+1],c2=coeff[j+2],c3=coeff[j+3];
+   let a0=0,a1=0,a2=0,a3=0,b0=0,b1=0,b2=0,b3=0;
+   for(let i=0;i<n;i++){
+    const v=y[i];
+    const t0=v+c0*a0-b0,t1=v+c1*a1-b1,t2=v+c2*a2-b2,t3=v+c3*a3-b3;
+    b0=a0;b1=a1;b2=a2;b3=a3;
+    a0=t0;a1=t1;a2=t2;a3=t3;
+   }
+   row[j]=power(a0,b0,c0);
+   row[j+1]=power(a1,b1,c1);
+   row[j+2]=power(a2,b2,c2);
+   row[j+3]=power(a3,b3,c3);
+  }
+  for(;j<coeff.length;j++){
+   const c=coeff[j];
    let a=0,b=0;
    for(let i=0;i<n;i++){const t=y[i]+c*a-b;b=a;a=t}
-   return Math.sqrt(Math.max(0,a*a+b*b-c*a*b))/n;
-  }));
+   row[j]=power(a,b,c);
+  }
+  rows.push(row);
  }
  return rows;
 }

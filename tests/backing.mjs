@@ -1,3 +1,4 @@
+import './spectrum-speed.mjs';
 import './lead6.mjs';
 import './harmony6.mjs';
 import './tempo6.mjs';
