@@ -1,12 +1,12 @@
 name: Publish Erin Audio Lab
 on:
   push:
-    branches: [main]
+    branches: [verify/spectrum-browser-ffe807b]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: pages
+  group: spectrum-verify-ffe807b
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,16 +25,3 @@ jobs:
       - run: npm install --no-save --package-lock=false --ignore-scripts playwright-core@1.51.1
       - run: node tests/mobile-smoke.mjs
       - run: node tests/ios-dettato-guard.mjs
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
-        with:
-          path: dist
-  publish:
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment: github-pages
-    permissions:
-      pages: write
-      id-token: write
-    steps:
-      - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
