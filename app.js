@@ -2,7 +2,7 @@ import {diagnosePolyphony,repairPolyphonyVoices} from './polyphony-cap.js';
 import {ensemble6,prepareEnsemble,ordinarySolo,selectEnsembleLead} from './ensemble6.js';
 import {diagnoseLeadTempo} from './lead-tempo-diagnostic.mjs';
 import {projectLine} from './lead-grid.js';
-import {spectrum} from './backing.js';
+import {spectrumAsync} from './backing.js';
 import {beatThis,clockConflict} from './tempo6.js';
 import {separate} from './six-lines.js';
 import {compose} from './backing.js';
@@ -916,7 +916,7 @@ async function convertAttempt(method,sensitivity,list){
     if(mono.length/sampleRate>900)throw Error('統合試験は15分以内の音源に対応します。');
     status('旋律の発音と和声を解析中…');
     const preparedNotes=prepareEnsemble(tagged,mono,sampleRate);
-    const rows=spectrum(mono,sampleRate);
+    const rows=await spectrumAsync(mono,sampleRate,check);
     status('Beat This! で拍を解析中…');
     let candidate=null;
     try{

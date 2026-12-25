@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spectrum} from '../backing.js';
+import {spectrum,spectrumAsync} from '../backing.js';
 
 // Baseline fa633de. Require identical Float32 bytes, including partial frames.
 function original(x,rate){
@@ -30,6 +30,9 @@ for(const rate of [16000,22050,44100,48000]){
   const expected=original(x,rate),actual=spectrum(x,rate);
   assert.equal(actual.length,expected.length);
   actual.forEach((row,i)=>assert.deepEqual(new Uint8Array(row.buffer),new Uint8Array(expected[i].buffer)));
+  const asyncRows=await spectrumAsync(x,rate);
+  assert.equal(asyncRows.length,expected.length);
+  asyncRows.forEach((row,i)=>assert.deepEqual(new Uint8Array(row.buffer),new Uint8Array(expected[i].buffer)));
   assert.deepEqual(x,copy);
  }
 }

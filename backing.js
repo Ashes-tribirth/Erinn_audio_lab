@@ -1,11 +1,11 @@
 // Independent of the transcription model. Measure a tapered 240 ms window
 // every 100 ms, decimating with a box filter. Retain only note-band energy.
-export function spectrum(x,rate){
+function* spectrumRows(x,rate){
  const stride=Math.max(1,Math.floor(rate/4500)),sr=rate/stride,n=Math.round(sr*.24);
  const win=Float32Array.from({length:n},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/n));
  const coeff=Float64Array.from({length:49},(_,i)=>2*Math.cos(2*Math.PI*440*2**((i+28-69)/12)/sr));
  const power=(a,b,c)=>Math.sqrt(Math.max(0,a*a+b*b-c*a*b))/n;
- const y=new Float32Array(n),rows=[];
+ const y=new Float32Array(n);
  for(let k=0;k*rate<x.length*10;k++){
   let p=Math.round((k*.1+.05)*rate)-Math.floor(n/2)*stride;
   for(let i=0;i<n;i++){
@@ -37,7 +37,34 @@ export function spectrum(x,rate){
    for(let i=0;i<n;i++){const t=y[i]+c*a-b;b=a;a=t}
    row[j]=power(a,b,c);
   }
+  yield row;
+ }
+}
+
+export function spectrum(x,rate){
+ return Array.from(spectrumRows(x,rate));
+}
+
+// Post a task, not a microtask, so timers and input can run between slices.
+function yieldTask(){
+ if(globalThis.scheduler?.yield)return globalThis.scheduler.yield();
+ return new Promise(resolve=>{
+  const {port1,port2}=new MessageChannel();
+  port1.onmessage=()=>{port1.close();port2.close();resolve()};
+  port2.postMessage(null);
+ });
+}
+
+export async function spectrumAsync(x,rate,check){
+ const rows=[];
+ let deadline=performance.now()+8;
+ for(const row of spectrumRows(x,rate)){
   rows.push(row);
+  if(performance.now()>=deadline){
+   await yieldTask();
+   check?.();
+   deadline=performance.now()+8;
+  }
  }
  return rows;
 }
