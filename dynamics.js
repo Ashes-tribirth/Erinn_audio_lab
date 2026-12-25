@@ -1,6 +1,6 @@
 // Store a reference score at V12 so muting and unmuting never lose accents.
 export function scaleVolume(mml,volume){
- return mml.replace(/V(\d+)/g,(_,level)=>'V'+(volume&&Number(level)?Math.max(1,Math.round(level*volume/12)):0));
+ return mml.replace(/V(\d+)/g,(_,level)=>'V'+(volume&&Number(level)?Math.min(15,Math.max(1,Math.round(level*volume/12))):0));
 }
 export function writeLevels(mml,levels){
  let i=0,last=null;

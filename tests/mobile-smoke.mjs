@@ -360,6 +360,24 @@ try{
   assert.equal(await mix.locator('#voices textarea').count(),6);
   const first=await mix.inputValue('#voices textarea >> nth=0');
   assert.equal(parseMML(first).length,11);
+  assert.match(first,/V\d+/);
+  const otherParts=await mix.locator('#voices textarea').evaluateAll(fields=>fields.slice(1).map(f=>f.value));
+  const leadVolume=mix.getByLabel('メロディの音量',{exact:true});
+  for(const level of [0,13,14,15,12]){
+   await leadVolume.fill(String(level));
+   const expected=first.replace(/V(\d+)/g,(_,base)=>{
+    const previous=level && Number(base)?Math.max(1,Math.round(Number(base)*level/12)):0;
+    return 'V'+Math.min(15,previous);
+   });
+   const actual=await mix.locator('#voices textarea').first().inputValue();
+   assert.equal(actual,expected);
+   if(level===12)assert.equal(actual,first);
+   const saving=mix.waitForEvent('download');
+   await mix.locator('#save-all').click();
+   const exported=await readFile(await (await saving).path(),'utf8');
+   assert.equal(exported,'MML@'+[expected,...otherParts].join(',')+';');
+   for(const [,v] of exported.matchAll(/V(\d+)/g))assert(Number(v)<=15);
+  }
   for(const j of [1,2,3]){
    const button=opts.nth(j);
    if(!(await button.isEnabled()))continue;
