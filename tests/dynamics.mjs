@@ -13,6 +13,17 @@ const levels=m=>parseMML(m).map(n=>Math.round(n.velocity*15));
 console.log('Dynamics:',m,levels(m));
 assert(levels(m)[0]<levels(m)[1] && levels(m)[2]<levels(m)[3]);
 assert(levels(scaleVolume(m,0)).every(x=>x===0));
+// Integrated lead references can reach V15. Only overflowing levels may change.
+for(let level=0;level<=15;level++){
+ const ref=m.replace(/V\d+/g,'V'+level);
+ for(let volume=0;volume<=15;volume++){
+  const previous=level&&volume?Math.max(1,Math.round(level*volume/12)):0;
+  const scaled=scaleVolume(ref,volume);
+  assert.equal(scaled,ref.replace(/V\d+/g,'V'+Math.min(15,previous)));
+  assert.deepEqual(geometry(scaled),geometry(ref));
+  if(volume===12)assert.equal(scaled,ref);
+ }
+}
 const sampleRate=16000;
 const wave=Float32Array.from({length:sampleRate},(_,i)=>(i<8000?.1:.7)*Math.sin(2*Math.PI*440*i/sampleRate));
 const measured=measureStrength([0,.5].map(start=>({start,pitch:69,duration:.5,velocity:.9})),wave,sampleRate);
