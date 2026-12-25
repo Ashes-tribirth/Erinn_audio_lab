@@ -2,7 +2,7 @@ import {diagnosePolyphony,repairPolyphonyVoices} from './polyphony-cap.js';
 import {ensemble6,prepareEnsemble,ordinarySolo,selectEnsembleLead} from './ensemble6.js';
 import {diagnoseLeadTempo} from './lead-tempo-diagnostic.mjs';
 import {projectLine} from './lead-grid.js';
-import {spectrum} from './backing.js';
+import {runSpectrum} from './spectrum-client.js';
 import {beatThis,clockConflict} from './tempo6.js';
 import {separate} from './six-lines.js';
 import {compose} from './backing.js';
@@ -901,7 +901,7 @@ async function convertAttempt(method,sensitivity,list){
    const sampleRate=method==='dettato'?16000:22050;
    // The browser cannot cancel decoding. Let it finish before retrying the
    // same file, so a switch never creates two decoded audio buffers at once.
-   const mono=await decodeMono(data,sampleRate,f.name);
+   let mono=await decodeMono(data,sampleRate,f.name);
    data=null;check();
    const bins=energyBins(mono,sampleRate);
    if(!energy)energy=bins;
@@ -916,7 +916,10 @@ async function convertAttempt(method,sensitivity,list){
     if(mono.length/sampleRate>900)throw Error('統合試験は15分以内の音源に対応します。');
     status('旋律の発音と和声を解析中…');
     const preparedNotes=prepareEnsemble(tagged,mono,sampleRate);
-    const rows=spectrum(mono,sampleRate);
+    const resultSpectrum=await runSpectrum(mono,sampleRate);
+    mono=resultSpectrum.mono;
+    const rows=resultSpectrum.rows;
+    check();
     status('Beat This! で拍を解析中…');
     let candidate=null;
     try{

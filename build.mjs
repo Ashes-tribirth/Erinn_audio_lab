@@ -8,7 +8,7 @@ await copyFile('node_modules/spessasynth_lib/LICENSE','dist/soundfont/SPESSASYNT
 await cp('dettato','dist/dettato',{recursive:true,filter:path=>!path.endsWith('.sh')});
 await mkdir('dist/dettato/vendor/ort-1.23',{recursive:true});
 for(const name of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']) await copyFile('node_modules/onnxruntime-web/dist/'+name,'dist/dettato/vendor/ort-1.23/'+name);
-for(const name of ['index.html','style.css','bootstrap.js','ridge-compare.js','ridge-compare-worker.js','backing-worker.js','backing.js'])await copyFile(name,'dist/'+name);
+for(const name of ['index.html','style.css','bootstrap.js','ridge-compare.js','ridge-compare-worker.js','backing-worker.js','spectrum-worker.js','backing.js'])await copyFile(name,'dist/'+name);
 await cp('node_modules/@spotify/basic-pitch/model','dist/model',{recursive:true,filter:path=>!path.endsWith(".sh")});
 await copyFile('node_modules/@spotify/basic-pitch/LICENSE','dist/model/LICENSE.txt');
 await mkdir('dist/licenses',{recursive:true});

@@ -33,3 +33,39 @@ for(const rate of [16000,22050,44100,48000]){
   assert.deepEqual(x,copy);
  }
 }
+
+// Exercise the application handoff with a detached input and a delayed beat result.
+{
+ const {readFile}=await import('node:fs/promises');
+ const {runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../app.js',import.meta.url),'utf8');
+ const start=source.indexOf('if(ensembleEnabled&&method===\'ai\'&&list.length===1&&tagged.length)');
+ const end=source.indexOf('if(compareEnabled)',start);
+ assert(start>=0 && end>start);
+ const steps=[],mono=Float32Array.of(.125),rows=[],tagged=[{}];
+ let returned;
+ const context={ensembleEnabled:true,method:'ai',list:[{}],tagged,mono,sampleRate:22050,
+  status(){},check(){},prepareEnsemble(){steps.push('prepare');return {}},
+  async runSpectrum(input){
+   steps.push('transfer');
+   returned=structuredClone(input,{transfer:[input.buffer]});
+   return {mono:returned,rows};
+  },
+  async beatThis(input){
+   steps.push('beat');
+   await Promise.resolve();
+   if(input===returned && input.length===1)steps.push('beat complete');
+   return 120;
+  },
+  inspectBass(notes,input){
+   assert.equal(notes,tagged);
+   assert.equal(input,returned);
+   steps.push('bass');
+  }
+ };
+ const prepared=await runInNewContext('(async()=>{let prepared;'+source.slice(start,end)+';return prepared})()',context);
+ assert.equal(mono.byteLength,0);
+ assert.equal(prepared.rows,rows);
+ assert.equal(prepared.candidate,120);
+ assert.deepEqual(steps,['prepare','transfer','beat','beat complete','bass']);
+}

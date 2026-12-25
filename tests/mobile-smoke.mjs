@@ -1,3 +1,4 @@
+import {testSpectrum} from './spectrum-browser.mjs';
 import {readFile} from 'node:fs/promises';
 // Run after building dist. Requires playwright-core and installed Google Chrome.
 import {chromium} from 'playwright-core';
@@ -348,11 +349,34 @@ try{
   mix.on('console',m=>{if(/Beat This|onnxruntime|Failed to load|wasm backend/i.test(m.text()))console.log('Tempo worker',m.text().slice(0,300))});
   let modelRequests=0;
   mix.on('request',r=>{if(r.url().endsWith('.onnx'))modelRequests++});
+  // Simulate losing the transferred PCM once, then retry the same file.
+  await mix.route('**/spectrum-worker.js',r=>r.fulfill({contentType:'text/javascript',
+   headers:{'Cache-Control':'no-store'},body:"self.onmessage=()=>self.postMessage({type:'lost'});self.postMessage({type:'ready'});"
+  }),{times:1});
+  await mix.addInitScript(()=>{
+   window.spectrumSteps=[];
+   window.Worker=class extends Worker{
+    constructor(url,options){
+     super(url,options);
+     const path=new URL(url,location.href).pathname;
+     if(path.endsWith('/spectrum-worker.js')){
+      this.addEventListener('message',e=>window.spectrumSteps.push(e.data.type));
+     }
+     if(path.endsWith('/beat-this-worker.js'))window.spectrumSteps.push('beat');
+    }
+   };
+  });
   await mix.goto('http://127.0.0.1:'+port+'/?ensemble=1');
   await mix.setInputFiles('#files',{name:'scale.wav',mimeType:'audio/wav',buffer:bytes});
   await mix.locator('#original audio').waitFor({state:'attached'});
   await mix.click('#rebuild');
+  await mix.locator('#status').filter({hasText:'音源を回収できませんでした'}).waitFor({timeout:110000});
+  assert(await mix.locator('#rebuild').isEnabled());
+  assert.equal(await mix.locator('#voices textarea').count(),0);
+  assert.deepEqual(await mix.evaluate(()=>window.spectrumSteps),['ready','lost']);
+  await mix.click('#rebuild');
   await mix.locator('#six-result').filter({hasText:'統合試験'}).waitFor({timeout:110000});
+  assert.deepEqual(await mix.evaluate(()=>window.spectrumSteps),['ready','lost','ready','result','beat']);
   console.log('Ensemble clock',await mix.innerText('#beat-info'),await mix.innerText('#beat-options'),await mix.innerText('#six-result'));
   const requests=modelRequests;
   const opts=mix.locator('#beat-options button');
@@ -751,6 +775,7 @@ try{
   assert.doesNotMatch(await unavailable.innerText('#status'),/Failed to start/);
  }finally{await unavailable.close()}
  assert.deepEqual(errors,[]);
+ await testSpectrum(browser,port);
 }finally{
  server.kill();
  await browser?.close();
