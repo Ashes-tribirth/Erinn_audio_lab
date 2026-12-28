@@ -101,7 +101,7 @@ try{
   await beforeConvert?.();
   await page.locator('#rebuild').click();
  }
- await page.locator('summary').first().click();
+ await page.getByText('詳しい演奏・採譜の設定',{exact:true}).click();
  await page.selectOption('#method','spectral');
  await page.locator('#tempo').fill('83');
  await stageAndConvert('chord.wav','audio/wav',chord());
@@ -180,6 +180,23 @@ try{
   await page.locator('#stop').tap();
   await measure(v=>v<.00001);
  }
+ await page.getByText('手元の楽器音源で試聴',{exact:true}).tap();
+ await page.selectOption('#preview-soundbank-type','gm');
+ await page.locator('#preview-soundbank').setInputFiles('dist/soundfont/TimGM6mb.sf2');
+ await page.locator('#preview-soundbank-state').filter({hasText:'TimGM6mb'}).waitFor();
+ await page.locator('#play').tap();
+ await measure(v=>v>.00005);
+ assert.match(await page.locator('body').innerText(),/試聴中（選択した楽器音源）/);
+ await page.locator('#stop').tap();
+ await measure(v=>v<.00001);
+ await page.locator('#preview-soundbank-reset').tap();
+ await page.locator('#preview-soundbank-state').filter({hasText:'標準音源'}).waitFor();
+ assert.deepEqual(await page.locator('#voices textarea').evaluateAll(ns=>ns.map(n=>n.value)),parts);
+ await page.locator('#play').tap();
+ await measure(v=>v>.00005);
+ await page.locator('#stop').tap();
+ await measure(v=>v<.00001);
+ console.log('PASS local GM soundbank, audible playback, reset and unchanged MML');
  await page.selectOption('#density','compact');
  await page.click('#rebuild');
  assert.match(await page.innerText('#summary'),/全曲優先/);
@@ -230,7 +247,7 @@ try{
  await volume.press('End');
  for(let i=0;i<3;i++)await volume.press('ArrowLeft');
  assert.equal(await melody.inputValue(),levels);
- await page.locator('summary').first().click();
+ await page.getByText('詳しい演奏・採譜の設定',{exact:true}).click();
  await page.selectOption('#dynamics','off');
  await page.locator('#rebuild').click();
  assert(parseMML(await melody.inputValue()).every(n=>n.velocity===.8));
@@ -291,7 +308,7 @@ try{
  await page.click('#undo-score');
  assert.equal(await melody.inputValue(),full);
  console.log('PASS overflow options and reversible cut');
- if(!await page.locator('#rhythm').isVisible())await page.locator('summary').first().click();
+ if(!await page.locator('#rhythm').isVisible())await page.getByText('詳しい演奏・採譜の設定',{exact:true}).click();
  await page.selectOption('#rhythm','beats');
  const {pitches,bytes}=scaleWav();
  // Exercise the opt-in path on an isolated page with default settings.
@@ -579,7 +596,7 @@ try{
  });
  try{
   await switchPage.goto(url);
-  await switchPage.locator('summary').first().click();
+  await switchPage.getByText('詳しい演奏・採譜の設定',{exact:true}).click();
   await switchPage.selectOption('#method','dettato');
   await switchPage.selectOption('#parts','1');
   await switchPage.setInputFiles('#files',{name:'same-source.wav',mimeType:'audio/wav',buffer:chord()});
