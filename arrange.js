@@ -476,7 +476,7 @@ export function arrangeScore(notes, sourceBpm, playBpm=sourceBpm, partCount=6, d
 
 // Move notes only between parts with identical playback settings and no overlap.
 // Re-encoding keeps the original musical event times and lengths.
-export function rebalanceScore(score, bpm, partCount, instruments, limit=2400, volumes=[]) {
+export function rebalanceScore(score, bpm, partCount, instruments, limit=2400, volumes=[], protectLead=false) {
   if(!Number.isInteger(partCount)||partCount<1||partCount>6||!Number.isFinite(bpm)||bpm<=0||!Array.isArray(instruments)||instruments.length<partCount||instruments.slice(0,partCount).some(name=>typeof name!=='string'||!name)) throw Error('楽譜の設定を確認してください。');
   const toTicks=t=>Math.round(t*bpm*Q/60), parts=[];
   let total=0;
@@ -488,14 +488,15 @@ export function rebalanceScore(score, bpm, partCount, instruments, limit=2400, v
   }
   const reference=p=>p.events.length?writeLevels(encode(p,0,total,Math.round(bpm),3),p.events.map(n=>n.level)):'';
   const render=p=>p.scaled?scaleVolume(reference(p),p.volume):reference(p);
-  let mmls=parts.map(render),moved=0;
+  // Keep the melody field byte-identical, including its original rests and ties.
+  let mmls=parts.map((p,i)=>protectLead&&i===0?(score[0]?.mml||''):render(p)),moved=0;
   for(let round=0;round<12;round++) {
     let best=null;
-    for(let src=0;src<partCount;src++) {
+    for(let src=protectLead?1:0;src<partCount;src++) {
       const overflow=mmls[src].length-limit;if(overflow<=0)continue;
       // A move cannot remove more than this source's remaining overflow.
       const tried=new Set();
-      for(let dst=0;dst<partCount;dst++) {
+      for(let dst=protectLead?1:0;dst<partCount;dst++) {
         if(best && best.improvement>=overflow)break;
         if(src===dst||parts[src].instrument!==parts[dst].instrument||parts[src].volume!==parts[dst].volume)continue;
         if(tried.has(mmls[dst]))continue;
@@ -523,7 +524,7 @@ export function rebalanceScore(score, bpm, partCount, instruments, limit=2400, v
     if(!best)break;
     parts[best.src]=best.from;parts[best.dst]=best.to;mmls[best.src]=best.a;mmls[best.dst]=best.b;moved+=best.amount;
   }
-  const result=Array.from({length:6},(_,index)=>index<partCount?{...score[index],index,mml:mmls[index],...(parts[index].scaled?{reference:reference(parts[index])}:{}),outOfRange:parts[index].events.some(n=>n.pitch<28||n.pitch>101)}:{...score[index],index});
+  const result=Array.from({length:6},(_,index)=>protectLead&&index===0?{...score[0],index}:index<partCount?{...score[index],index,mml:mmls[index],...(parts[index].scaled?{reference:reference(parts[index])}:{}),outOfRange:parts[index].events.some(n=>n.pitch<28||n.pitch>101)}:{...score[index],index});
   return {voices:result,moved,overLimit:mmls.some(m=>m.length>limit)};
 }
 

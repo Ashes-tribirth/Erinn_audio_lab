@@ -998,13 +998,13 @@ el('try-compact').onclick=()=>{
  updateModeHint();
 };
 el('rebalance').onclick=async()=>{
- stop();const revision=scoreRevision,button=el('rebalance');button.disabled=true;status('音符を保ったままパートを調整中…');
- const data={voices:voices.map(v=>({...v})),bpm:Math.round(playBpm),partCount:appliedParts,instruments:voices.map(v=>voiceInstruments.get(voiceKey(0,v.index))||defaultInstrument),volumes:voices.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)};
+ stop();const revision=scoreRevision,button=el('rebalance');button.disabled=true;status('メロディを保護して伴奏パートを調整中…');
+ const data={protectLead:true,voices:voices.map(v=>({...v})),bpm:Math.round(playBpm),partCount:appliedParts,instruments:voices.map(v=>voiceInstruments.get(voiceKey(0,v.index))||defaultInstrument),volumes:voices.map(v=>voiceVolumes.get(voiceKey(0,v.index))??12)};
  try{
-  let result;try{result=await regroupInWorker(data)}catch{if(revision!==scoreRevision)return;await new Promise(resolve=>setTimeout(resolve,0));if(revision!==scoreRevision)return;result=rebalanceScore(data.voices,data.bpm,data.partCount,data.instruments,2400,data.volumes)}
+  let result;try{result=await regroupInWorker(data)}catch{if(revision!==scoreRevision)return;await new Promise(resolve=>setTimeout(resolve,0));if(revision!==scoreRevision)return;result=rebalanceScore(data.voices,data.bpm,data.partCount,data.instruments,2400,data.volumes,data.protectLead)}
   if(revision!==scoreRevision)return;
   stop();scoreRevision++;clearNoteEdits();originalScore??=voices;voices=result.voices;renderVoices();
-  status(result.moved?result.moved+'音を同じ楽器・音量のパートへ移動しました。'+(result.overLimit?'まだ2,400文字を超えています。':'全パートが2,400文字以内です。'):'この設定では、文字数を減らせる振り分けが見つかりませんでした。');
+  status(result.moved?result.moved+'音を同じ楽器・音量のパートへ移動しました。'+(result.overLimit?'まだ2,400文字を超えています。':'全パートが2,400文字以内です。'):'メロディを保護したまま圧縮できませんでした。上限を超える場合は楽譜の分割をお試しください。');
  }catch(e){if(revision===scoreRevision)status('パートを調整できませんでした。'+e.message)}
  finally{button.disabled=false}
 };

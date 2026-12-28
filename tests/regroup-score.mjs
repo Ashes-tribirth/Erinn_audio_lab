@@ -24,3 +24,27 @@ assert.equal(fit.overLimit,false);
 assert.deepEqual(fit.voices.slice(0,2).map(v=>v.mml.length),[2400,2400]);
 assert.deepEqual(events(fit.voices.slice(0,2)),events(edge));
 console.log('PASS fitting the last eligible note into a trailing rest');
+
+// The protected mode cannot move notes into or out of the melody field.
+const leadOnly = rebalanceScore(before,120,3,['リュート','リュート','リュート'],2400,[],true);
+assert.equal(leadOnly.moved,0);
+assert.equal(leadOnly.overLimit,true);
+assert.deepEqual(leadOnly.voices[0],before[0]);
+
+// An overflowing accompaniment can still use a free accompaniment lane.
+const locked = {index:0,mml:'T120V12O4C4&C4R4D4',reference:'T120V12O4C4&C4R4D4',outOfRange:false};
+const accompaniment = [locked,{...edge[0],index:1},{...edge[1],index:2}];
+const guarded = rebalanceScore(accompaniment,120,3,['リュート','リュート','リュート'],2400,[],true);
+assert.ok(guarded.moved>0);
+assert.equal(guarded.overLimit,false);
+assert.deepEqual(guarded.voices[0],locked);
+assert.deepEqual(events(guarded.voices.slice(0,3)).map(n=>[n.pitch,Math.round(n.start*96),Math.round(n.duration*96),n.velocity]),events(accompaniment).map(n=>[n.pitch,Math.round(n.start*96),Math.round(n.duration*96),n.velocity]));
+console.log('PASS protected melody field remains byte-identical, accompaniment timing preserved');
+
+// The melody cannot become an overflow destination even when it is empty.
+const onlyBacking = [{index:0,mml:''},{...edge[0],index:1}];
+const noDestination = rebalanceScore(onlyBacking,120,2,['リュート','リュート'],2400,[],true);
+assert.equal(noDestination.moved,0);
+assert.equal(noDestination.overLimit,true);
+assert.equal(noDestination.voices[0].mml,'');
+console.log('PASS empty melody cannot become an overflow destination');
