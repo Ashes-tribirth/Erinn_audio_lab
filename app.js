@@ -127,12 +127,26 @@ allInstruments.onchange=()=>{
  updatePolyphony();persist();
 };
 const voiceInstruments = new Map(), voiceVolumes = new Map();
-const {play, stop, changeVoice} = createPreview({
+const {play, stop, changeVoice,setSoundBank} = createPreview({
  status, voiceInstruments,onPosition:seconds=>pianoRoll?.position(seconds),
  pauseOriginal() {
   for (const player of el('original').querySelectorAll('audio')) player.pause();
  }
 });
+let selectedBank=null, bankRequest=0;
+const bankFile=el('preview-soundbank'), bankType=el('preview-soundbank-type'), bankState=el('preview-soundbank-state');
+async function applyBank(file,mode){
+ const request=++bankRequest;
+ try{
+  const applied=await setSoundBank(file,mode);
+  if(!applied||request!==bankRequest)return;
+  selectedBank=file;bankState.textContent=file?file.name+'（選択済み・次回試聴で読み込み）':'標準音源';
+  status(file?'楽器音源を選択しました。次の試聴から使用します。':'標準音源に戻しました。');
+ }catch(error){if(request===bankRequest)status(error.message)}
+}
+bankFile.onchange=()=>{const file=bankFile.files[0];bankFile.value='';if(file)applyBank(file,bankType.value)};
+bankType.onchange=()=>{if(selectedBank)applyBank(selectedBank,bankType.value)};
+el('preview-soundbank-reset').onclick=()=>applyBank(null,'gm');
 let files = [], notes = [], voices = [], urls = [];
 let envelope=null,pulse=null,appliedMode='normal',arrangementBpm=120,appliedSourceTempo=0;
 let removedGhosts=[],foldedCount=null;

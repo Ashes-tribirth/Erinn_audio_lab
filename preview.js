@@ -1,19 +1,21 @@
 import {WorkletSynthesizer} from 'spessasynth_lib';
 import {createFallbackSynth} from './fallback-synth.js';
 import {loadPreview} from './preview-loader.js';
+import {previewProgram,validateSoundBank,assertSoundBankPreset} from './soundbank.js';
 export const previewInstruments=['リュート','マンドリン','ピアノ','フルート','バイオリン','シャリュモー','シロフォン','バスドラム'];
-const programs={'リュート':24,'マンドリン':25,'ピアノ':0,'フルート':73,'バイオリン':40,'シャリュモー':71,'シロフォン':13,'バスドラム':0};
 
 export function createPreview({status, voiceInstruments, pauseOriginal,onPosition}) {
  const activeNotes = new Map();
  let ctx, synth, synthPromise, workletPromise, soundfontBytes;
  let usingFallback = false, playId = 0;
+ let localBank=null, bankMode='gm', bankRevision=0, bankSelection=0;
 function instrumentChannel(key){return Number(key.split(':')[1])}
 function midiPitch(name,pitch){return name==='バスドラム'?36:pitch}
-function configureChannel(channel,name){synth.midiChannels[channel].setDrums(name==='バスドラム');synth.programChange(channel,programs[name]);}
+function configureChannel(channel,name){const {program,drums}=previewProgram(name,localBank?bankMode:'gm');synth.midiChannels[channel].setDrums(drums);synth.programChange(channel,program);}
 function changeVoice(key,name){
  voiceInstruments.set(key,name);
  if(!synth)return;
+ try{if(localBank)assertSoundBankPreset(synth.presetList,name,bankMode)}catch(error){stop();status(error.message);return;}
  const channel=instrumentChannel(key),active=activeNotes.get(key);
  if(active)synth.noteOff(channel,active.playingPitch);
  configureChannel(channel,name);
@@ -21,31 +23,40 @@ function changeVoice(key,name){
 }
 async function prepareSynth(){
  if(synth)return synth;
- if(!synthPromise)synthPromise=(async()=>{
+ if(!synthPromise){
+ const revision=bankRevision,file=localBank;
+ const pending=(async()=>{
   const loaded=await loadPreview(async signal=>{
    let instance;
    try{
    if(!ctx.audioWorklet)throw Error('AudioWorklet unavailable');
    workletPromise ||= ctx.audioWorklet.addModule('./soundfont/processor.js').catch(error=>{workletPromise=null;throw error});
    await workletPromise;
-   if(!soundfontBytes){
+   if(!file&&!soundfontBytes){
     const response=await fetch('./soundfont/TimGM6mb.sf2',{signal});
     if(!response.ok)throw Error('SoundFont download failed');
     soundfontBytes=await response.arrayBuffer();
    }
+   const bytes=file?await file.arrayBuffer():soundfontBytes.slice(0);
+   if(signal.aborted||revision!==bankRevision)throw Error('楽器音源の準備を中止しました。');
    instance=new WorkletSynthesizer(ctx);
-   await instance.soundBankManager.addSoundBank(soundfontBytes.slice(0),'preview');
+   await instance.soundBankManager.addSoundBank(bytes,'preview');
    await instance.isReady;
    if(signal.aborted)throw Error('楽器音源の準備を中止しました。');
    instance.connect(ctx.destination);return instance;
    }catch(error){if(instance)try{instance.destroy()}catch{};throw error}
   },async error=>{
+   if(file||revision!==bankRevision)throw Error('選択した楽器音源を再生できません。別のファイルを選ぶか標準音源に戻してください。',{cause:error});
    console.warn('Using compact preview samples:',error);
    try{return await createFallbackSynth(ctx)}
    catch(cause){throw Error('楽器音源を読み込めません。ページを再読み込みしてお試しください。',{cause})}
   });
+  if(revision!==bankRevision){try{loaded.synth.destroy?.()}catch{};throw Error('楽器音源が変更されました。');}
   synth=loaded.synth;usingFallback=loaded.usingFallback;return synth;
- })().catch(error=>{synthPromise=null;throw error});
+ })();
+ synthPromise=pending;
+ pending.catch(()=>{if(synthPromise===pending)synthPromise=null});
+ }
  return synthPromise;
 }
 const pause=document.getElementById('pause');
@@ -79,6 +90,18 @@ function stop(){
  showPosition(0);
 }
 stop();
+async function setSoundBank(file,mode='gm'){
+ const selection=++bankSelection;
+ if(file)await validateSoundBank(file,mode);
+ if(selection!==bankSelection)return false;
+ stop();
+ // Invalidate pending loads and dispose any retained compact synth.
+ bankRevision++;
+ if(synth){try{synth.destroy?.()}catch{};synth=null;}
+ synthPromise=null;usingFallback=false;
+ localBank=file||null;bankMode=file?mode:'gm';
+ return true;
+}
 function pauseAtCurrentTime(message){
  if(running)position=Math.min(duration,Math.max(position,ctx.currentTime-origin));
  silence();
@@ -145,8 +168,17 @@ async function startFromPosition(){
  if(ctx.state!=='running')throw Error('音声が停止中です。音量や他のアプリを確認し、もう一度お試しください。');
  status('楽器音源を読み込み中…');
  failure='楽器音源を読み込めません。ページを再読み込みしてお試しください。';
+ if(localBank)for(const event of events)previewProgram(voiceInstruments.get(event.voiceKey)??'ピアノ',bankMode);
  await prepareSynth();
  if(id!==playId || pauseIfInterrupted())return;
+ if(localBank){
+  // The preset-list notification can arrive after addSoundBank resolves.
+  for(let i=0;i<20&&!synth.presetList?.length;i++){
+   await new Promise(resolve=>setTimeout(resolve,50));
+   if(id!==playId)return;
+  }
+  for(const key of new Set(events.map(event=>event.voiceKey)))assertSoundBankPreset(synth.presetList,voiceInstruments.get(key)??'ピアノ',bankMode);
+ }
  failure='試聴を開始できませんでした。ページを再読み込みしてお試しください。';
  for(const event of events){const key=event.voiceKey;if(!voiceInstruments.has(key))voiceInstruments.set(key,'ピアノ');}
  for(const key of new Set(events.map(event=>event.voiceKey)))configureChannel(instrumentChannel(key),voiceInstruments.get(key));
@@ -164,7 +196,7 @@ async function startFromPosition(){
  origin=start;running=true;
  pause.disabled=seek.disabled=false;
  pause.textContent='一時停止';
- status(usingFallback?'試聴中（軽量音源）':'試聴中');
+ status(localBank?'試聴中（選択した楽器音源）':usingFallback?'試聴中（軽量音源）':'試聴中');
  function tick(){
   if(id!==playId || pauseIfInterrupted())return;
   // Never shift the shared clock: that would stretch the song after a stall.
@@ -199,9 +231,9 @@ async function startFromPosition(){
  }catch(error){
   if(id!==playId)return;
   console.warn('Preview start failed:',error);
-  stop();status(failure);
+  stop();status(localBank?error.message||failure:failure);
  }
 }
 
- return {play, stop, changeVoice};
+ return {play, stop, changeVoice,setSoundBank};
 }

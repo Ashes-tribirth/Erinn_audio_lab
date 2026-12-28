@@ -66,6 +66,14 @@
 <option value="5">5パート</option>
 <option value="6">6パート</option></select></label>
 <label>試聴する楽器をまとめて選ぶ<select id="all-instruments"></select></label>
+<details>
+<summary>手元の楽器音源で試聴</summary>
+<label>楽器の対応方式<select id="preview-soundbank-type"><option value="fury">Fury（マビモバ用）</option><option value="gm">汎用MIDI（GM）</option></select></label>
+<label>楽器音源ファイル（SF2・SF3・DLS / 64 MiBまで）<input type="file" id="preview-soundbank" accept=".sf2,.sf3,.dls"></label>
+<p id="preview-soundbank-state" role="status">標準音源</p>
+<button type="button" id="preview-soundbank-reset">標準音源に戻す</button>
+<small>ファイルは送信・保存されません。再読み込み時は選び直してください。Furyのバスドラムは未対応です。</small>
+</details>
 <label>音を鳴らすタイミング<select id="rhythm">
 <option value="standard" selected>拍に合わせる（標準・16分音符）</option>
 <option value="faithful">原音のまま</option>
@@ -228,6 +236,6 @@
 <div id="voices"></div></section>
 <footer class="studio-footer"><span>ERINN AUDIO LAB</span><span>PLAY THE SONG YOUR WAY</span></footer></main>
 <script src="./bootstrap.js?v=20261218-steps1"></script>
-<script defer id="app-script" src="./app.js?v=20261224-ensemble4-locked-grid-fold"></script>
+<script defer id="app-script" src="./app.js?v=20261228-local-soundbank1"></script>
 </html>
 

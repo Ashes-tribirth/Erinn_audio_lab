@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {previewProgram,validateSoundBank,MAX_SOUNDBANK_BYTES,assertSoundBankPreset} from '../soundbank.js';
+const header=(type='DLS ',len=4)=>{const bytes=Buffer.alloc(12);bytes.write('RIFF');bytes.writeUInt32LE(len,4);bytes.write(type,8);return bytes;};
+assert.equal(await validateSoundBank(new File([header()],'local.dls'),'fury'),true);
+assert.equal(await validateSoundBank(new File([header('sfbk')],'local.sf2'),'gm'),true);
+assert.equal(await validateSoundBank(new File([header('sfbk')],'local.sf3'),'gm'),true);
+await assert.rejects(validateSoundBank(new File([header('sfbk')],'local.dls'),'fury'));
+await assert.rejects(validateSoundBank(new File([header('DLS ',500)],'local.dls'),'fury'));
+await assert.rejects(validateSoundBank(new File([header()],'local.zip'),'fury'));
+await assert.rejects(validateSoundBank({size:MAX_SOUNDBANK_BYTES+1},'fury'));
+assert.deepEqual(previewProgram('ピアノ','fury'),{program:21,drums:false});
+assert.deepEqual(previewProgram('リュート','fury'),{program:0,drums:false});
+assert.deepEqual(previewProgram('ピアノ'),{program:0,drums:false});
+assert.deepEqual(previewProgram('バスドラム'),{program:0,drums:true});
+assert.throws(()=>previewProgram('バスドラム','fury'));
+assert.throws(()=>previewProgram('toString','fury'));
+console.log('PASS local file checks, Fury mapping, standard mapping, unsupported percussion');
+
+assert.doesNotThrow(()=>assertSoundBankPreset([{program:21,bankMSB:0,bankLSB:0,isDrum:false}],'ピアノ','fury'));
+assert.throws(()=>assertSoundBankPreset([{program:21,bankMSB:2,bankLSB:0,isDrum:false}],'ピアノ','fury'));
+assert.throws(()=>assertSoundBankPreset([], 'ピアノ','fury'));
+assert.throws(()=>assertSoundBankPreset([{program:21,bankMSB:0,bankLSB:0,isDrum:true}],'ピアノ','fury'));
+console.log('PASS exact-bank preset validation');
