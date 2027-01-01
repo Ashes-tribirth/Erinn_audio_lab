@@ -16,3 +16,29 @@ const b=createGmRoleCapture();b.observe(1,f,o,0);b.observe(1,f,o,0);assert.equal
 const c2=createGmRoleCapture();c2.observe(0,f,o,0);
 assert.equal(selectGmRole({raw,gmRole:c2},120,()=>({lead:[]})).status,'旋律候補なし');
 console.log('GM role trial integration selector passed');
+
+import {gmRoleCollapseReason,renderEnsemble,ensemble6,ordinarySolo} from '../ensemble6.js';
+const normal=['t120o5l4cdef','t120o3l1c','','','',''];
+assert.equal(gmRoleCollapseReason(['t120o5l4c','','','','',''],normal),'伴奏の全消失を防止');
+assert.equal(gmRoleCollapseReason(['t120o5l4c','t120o3l1c','','','',''],normal),'主旋律の発音時間の過半欠落を防止');
+assert.equal(gmRoleCollapseReason(['t120o5l1c','t120o3l1c','','','',''],normal),null);
+const makeSelection=(pitch,duration=2)=>({bpm:120,notes:[{start:0,duration,pitch}]});
+const rows=Array.from({length:20},()=>{const r=new Float32Array(49);for(const p of [36,40,43])r[p-28]=1;return r});
+const baselineSelection=makeSelection(72);
+const candidate=makeSelection(28);
+const baselineCache={rows,leadSelection:baselineSelection};
+const trialCache={rows,leadSelection:candidate,gmRoleResult:'selected',gmRoleBaselineSelection:baselineSelection};
+for(const bpm of [120,60,180]){
+ const fallback=renderEnsemble(trialCache,bpm,bpm);
+ assert.equal(fallback.status,'伴奏の全消失を防止');
+ assert.equal(fallback.selection,baselineSelection);
+ assert.deepEqual(fallback.mmls,ensemble6(baselineCache,bpm,bpm));
+ assert(fallback.mmls.slice(1).some(Boolean));
+ assert.equal(trialCache.leadSelection,candidate);
+}
+const kept=renderEnsemble({...trialCache,leadSelection:makeSelection(76)},120,120);
+assert.equal(kept.status,'selected');
+assert.equal(kept.selection.notes[0].pitch,76);
+const singleton=[{start:0,duration:.5,pitch:60}],ordinary=[{mml:'t120o4c4'},...Array.from({length:5},()=>({mml:''}))];
+assert.equal(ordinarySolo(singleton,()=>ordinary),ordinary);
+console.log('GM role catastrophic-loss guard passed');
