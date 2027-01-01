@@ -42,16 +42,40 @@ export function selectEnsembleLead(cache,sourceClock){
  if(!cache.leadSelection){
   if(!Number.isFinite(sourceClock)||sourceClock<=0)throw Error('旋律選択の基準テンポが不正です。');
   const trial=cache.gmRole?cache.gmRole.select(cache,sourceClock):null;
-  const notes=(trial?.notes??lead6(cache.raw,sourceClock,cache.evidence)).map(n=>Object.freeze(n));
+  const freezeSelection=notes=>Object.freeze({bpm:sourceClock,notes:Object.freeze(notes.map(n=>Object.freeze(n)))});
+  const baseline=freezeSelection(lead6(cache.raw,sourceClock,cache.evidence));
+  if(trial?.notes)cache.gmRoleBaselineSelection=baseline;
   if(trial)cache.gmRoleResult=trial.status;
-  cache.leadSelection=Object.freeze({bpm:sourceClock,notes:Object.freeze(notes)});
+  cache.leadSelection=trial?.notes?freezeSelection(trial.notes):baseline;
  }
  return cache.leadSelection;
 }
+// Evaluate the actual encoded six voices at the current grid, not the
+// number of raw detections: fragmentation reduction can be legitimate.
+export function gmRoleCollapseReason(candidate,baseline){
+ const duration=voice=>parseMML(voice).reduce((sum,n)=>sum+n.duration,0);
+ const reference=duration(baseline[0]),observed=duration(candidate[0]);
+ if(!observed&&reference>0)return '主旋律の全消失を防止';
+ if(baseline.slice(1).some(v=>duration(v)>0)&&!candidate.slice(1).some(v=>duration(v)>0))
+  return '伴奏の全消失を防止';
+ // Majority loss is a catastrophic-loss guard, not a quality score.
+ if(observed*2+1e-9<reference)return '主旋律の発音時間の過半欠落を防止';
+ return null;
+}
+export function renderEnsemble(cache,bpm,play=bpm,leadRange=null){
+ // Selection stays fixed on the source clock. Re-evaluate the guard on
+ // every notation grid, without re-running either selector.
+ const selection=selectEnsembleLead(cache,bpm);
+ const encodeSelection=({notes})=>[notes,...harmony6(cache.rows,bpm,notes)].map((line,i)=>writeLine(line,bpm,play,[15,11,10,10,9,12][i],i===0,i===0?leadRange:undefined));
+ const mmls=encodeSelection(selection);
+ const baselineSelection=cache.gmRoleBaselineSelection;
+ if(baselineSelection){
+  const baseline=encodeSelection(baselineSelection);
+  const reason=gmRoleCollapseReason(mmls,baseline);
+  if(reason)return {mmls:baseline,selection:baselineSelection,status:reason};
+ }
+ return {mmls,selection,status:cache.gmRoleResult};
+}
 export function ensemble6(cache,bpm,play=bpm,leadRange=null){
- // Explicit source clock is bound by the application before the first render.
- // Preserve API compatibility for standalone consumers: first call anchors.
- const lead=selectEnsembleLead(cache,bpm).notes;
- const harmony=harmony6(cache.rows,bpm,lead);
- return [lead,...harmony].map((line,i)=>writeLine(line,bpm,play,[15,11,10,10,9,12][i],i===0,i===0?leadRange:undefined));
+ return renderEnsemble(cache,bpm,play,leadRange).mmls;
 }
