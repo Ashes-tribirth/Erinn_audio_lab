@@ -1,5 +1,5 @@
 import {diagnosePolyphony,repairPolyphonyVoices} from './polyphony-cap.js';
-import {ensemble6,prepareEnsemble,ordinarySolo,selectEnsembleLead} from './ensemble6.js';
+import {renderEnsemble,prepareEnsemble,ordinarySolo,selectEnsembleLead} from './ensemble6.js';
 import {diagnoseLeadTempo} from './lead-tempo-diagnostic.mjs';
 import {projectLine} from './lead-grid.js';
 import {spectrum} from './backing.js';
@@ -358,7 +358,7 @@ function render(){
   if(!ensembleCache||!audioOnly||files.length!==1||Number(el('parts').value)!==6||mode!=='normal'||el('method').value!=='ai')
    throw Error('標準AI・音源1つ・6パート・標準編曲を選択してください。');
   const initialClock=(clockConflict(ensembleCache.candidate,inferred)?inferred:ensembleCache.candidate)||inferred;
-  const selection=selectEnsembleLead(ensembleCache,initialClock);
+  const sourceSelection=selectEnsembleLead(ensembleCache,initialClock);
   const gridBpm=override||initialClock;
   const performanceBpm=Math.round(Number(el('tempo').value)||gridBpm);
   if(performanceBpm<32||performanceBpm>255)throw Error('演奏テンポは32〜255です。');
@@ -367,10 +367,12 @@ function render(){
    showClocks(ensembleCache.candidate,inferred);
   }
   const solo=ordinarySolo(filtered.notes,()=>arrange(gridBpm,performanceBpm));
-  if(gmRoleEnabled)el('gm-role-status').textContent=solo?'単旋律保護：通常の出力を使用（学習候補は不適用）':ensembleCache.gmRoleResult==='selected'?'学習候補：主旋律に適用済み（実曲品質は未確認）':'学習候補を適用できなかったため、既存の統合試験に戻しました（'+(ensembleCache.gmRoleResult??'観測不足')+'）。';
   const leadRange=pitchRanges?.[0]??null;
+  const rendered=solo?null:renderEnsemble(ensembleCache,gridBpm,performanceBpm,leadRange);
+  const selection=rendered?.selection??sourceSelection;
+  if(gmRoleEnabled)el('gm-role-status').textContent=solo?'単旋律保護：通常の出力を使用（学習候補は不適用）':rendered.status==='selected'?'学習候補：主旋律に適用済み（実曲品質は未確認）':'学習候補は不適用・既存の統合試験に戻しました（'+(rendered.status??'観測不足')+'）。';
   const leadProjection=solo?null:projectLine(selection.notes,gridBpm,true,leadRange);
-  const mmls=solo?solo.map(v=>v.mml):ensemble6(ensembleCache,gridBpm,performanceBpm,leadRange);
+  const mmls=solo?solo.map(v=>v.mml):rendered.mmls;
   if(!mmls.some(Boolean))throw Error(leadProjection?.removed.invalid.length?'旋律にMMLで表現できない音が含まれます。音域の折り返し設定を確認してください。':'演奏できる音を確認できませんでした。');
   removedGhosts=solo?filtered.removed:[];foldedCount=pitchRanges?(solo?solo.reduce((sum,v)=>sum+(v.folded??0),0):leadProjection.foldedCount):null;appliedMode=mode;arrangementBpm=gridBpm;
   playBpm=performanceBpm;appliedParts=6;appliedSourceTempo=override;
@@ -393,7 +395,7 @@ function render(){
   if(ensembleTraceEnabled){
    let line='選択段階診断（選択固定 '+selection.bpm+' BPM、集計のみ、音源・個別音は保存しません） ';
    try{
-    line+=solo?'単旋律保護の通常経路（この比較対象外）':!ensembleCache.candidate||ensembleCache.candidate===inferred?'異なる拍候補なし':JSON.stringify(diagnoseLeadTempo(ensembleCache,ensembleCache.candidate,inferred,leadRange));
+    line+=solo?'単旋律保護の通常経路（この比較対象外）':!ensembleCache.candidate||ensembleCache.candidate===inferred?'異なる拍候補なし':JSON.stringify(diagnoseLeadTempo({...ensembleCache,leadSelection:selection},ensembleCache.candidate,inferred,leadRange));
    }catch{line+='診断できませんでした。';}
    el('six-result').append(dom('pre',line));
   }
