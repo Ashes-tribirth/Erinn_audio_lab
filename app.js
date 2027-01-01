@@ -32,10 +32,12 @@ import {regroupInWorker} from './rebalance-client.js';
 
 const compareEnabled=new URLSearchParams(location.search).get('compare')==='1';
 const ensembleEnabled=!compareEnabled&&new URLSearchParams(location.search).get('ensemble')==='1';
+const gmRoleEnabled=ensembleEnabled&&new URLSearchParams(location.search).get('gmrole')==='1';
 const ensembleTraceEnabled=ensembleEnabled&&new URLSearchParams(location.search).get('trace')==='1';
 let ensembleCache=null;
 if(ensembleEnabled){
  el('ensemble-panel').hidden=false;
+ if(gmRoleEnabled){el('gm-role-panel').hidden=false;el('gm-role-entry').hidden=true;}
  el('parts').value='6';
 }
 function showClocks(candidate,current){
@@ -365,6 +367,7 @@ function render(){
    showClocks(ensembleCache.candidate,inferred);
   }
   const solo=ordinarySolo(filtered.notes,()=>arrange(gridBpm,performanceBpm));
+  if(gmRoleEnabled)el('gm-role-status').textContent=solo?'単旋律保護：通常の出力を使用（学習候補は不適用）':ensembleCache.gmRoleResult==='selected'?'学習候補：主旋律に適用済み（実曲品質は未確認）':'学習候補を適用できなかったため、既存の統合試験に戻しました（'+(ensembleCache.gmRoleResult??'観測不足')+'）。';
   const leadRange=pitchRanges?.[0]??null;
   const leadProjection=solo?null:projectLine(selection.notes,gridBpm,true,leadRange);
   const mmls=solo?solo.map(v=>v.mml):ensemble6(ensembleCache,gridBpm,performanceBpm,leadRange);
@@ -922,7 +925,9 @@ async function convertAttempt(method,sensitivity,list){
    else if(energy.length<bins.length){const old=energy;energy=bins;for(let k=0;k<old.length;k++)energy[k]+=old[k]}
    else for(let k=0;k<bins.length;k++)energy[k]+=bins[k];
    status(f.name+' を採譜中…');
-   const found=method==='dettato'?await activeClient.transcribe(mono):await analyzeSamples(mono,sensitivity/100,report,method);
+   if(gmRoleEnabled&&mono.length/sampleRate>900)throw Error('GM役割順位試験は15分以内の音源に対応します。');
+   const gmCapture=gmRoleEnabled?(await import('./gm-role-trial.js')).createGmRoleCapture():null;
+   const found=method==='dettato'?await activeClient.transcribe(mono):await analyzeSamples(mono,sensitivity/100,report,method,gmCapture?.observe);
    check();closeClient();
    const track=audioTrack(f.name,list.length);
    const tagged=found.map(n=>({...n,track}));
@@ -938,6 +943,7 @@ async function convertAttempt(method,sensitivity,list){
      if(result>=32&&result<=255)candidate=result;
     }catch{}
     prepared={...preparedNotes,rows,candidate};
+    if(gmCapture)prepared.gmRole=gmCapture;
    }
    if(method==='ai'&&list.length===1)inspectBass(tagged,mono,sampleRate);
    if(compareEnabled){

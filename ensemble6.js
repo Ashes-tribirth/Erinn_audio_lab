@@ -41,7 +41,9 @@ export function ordinarySolo(filtered,ordinary){
 export function selectEnsembleLead(cache,sourceClock){
  if(!cache.leadSelection){
   if(!Number.isFinite(sourceClock)||sourceClock<=0)throw Error('旋律選択の基準テンポが不正です。');
-  const notes=lead6(cache.raw,sourceClock,cache.evidence).map(n=>Object.freeze(n));
+  const trial=cache.gmRole?cache.gmRole.select(cache,sourceClock):null;
+  const notes=(trial?.notes??lead6(cache.raw,sourceClock,cache.evidence)).map(n=>Object.freeze(n));
+  if(trial)cache.gmRoleResult=trial.status;
   cache.leadSelection=Object.freeze({bpm:sourceClock,notes:Object.freeze(notes)});
  }
  return cache.leadSelection;
