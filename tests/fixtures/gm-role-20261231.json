@@ -1,0 +1,149 @@
+{
+ "description": "Artificial fixed input only; no original song/teacher data. frame/onset constructed: frame=0.7 for strength>0.005 notes else 0.5 over note span, onset=0.9 at start frame, columns pitch-21, times 0..3.99 step 0.01, bpm 120.",
+ "bpm": 120,
+ "times_step_s": 0.01,
+ "times_count": 400,
+ "raw": [
+  {
+   "start": 0.0,
+   "duration": 1.0,
+   "pitch": 72,
+   "velocity": 0.9,
+   "strength": 0.008,
+   "onsetConfirmed": 1
+  },
+  {
+   "start": 0.0,
+   "duration": 1.0,
+   "pitch": 48,
+   "velocity": 0.6,
+   "strength": 0.002,
+   "onsetConfirmed": 1
+  },
+  {
+   "start": 0.0,
+   "duration": 1.0,
+   "pitch": 55,
+   "velocity": 0.6,
+   "strength": 0.002,
+   "onsetConfirmed": 1
+  },
+  {
+   "start": 1.0,
+   "duration": 1.0,
+   "pitch": 74,
+   "velocity": 0.9,
+   "strength": 0.008,
+   "onsetConfirmed": 1
+  },
+  {
+   "start": 1.0,
+   "duration": 1.0,
+   "pitch": 50,
+   "velocity": 0.6,
+   "strength": 0.002,
+   "onsetConfirmed": 1
+  },
+  {
+   "start": 2.0,
+   "duration": 0.5,
+   "pitch": 76,
+   "velocity": 0.9,
+   "strength": 0.008,
+   "onsetConfirmed": 1
+  },
+  {
+   "start": 2.5,
+   "duration": 0.5,
+   "pitch": 72,
+   "velocity": 0.9,
+   "strength": 0.008,
+   "onsetConfirmed": 1
+  },
+  {
+   "start": 2.0,
+   "duration": 1.0,
+   "pitch": 43,
+   "velocity": 0.6,
+   "strength": 0.002,
+   "onsetConfirmed": 1
+  },
+  {
+   "start": 3.0,
+   "duration": 0.1,
+   "pitch": 84,
+   "velocity": 0.3,
+   "strength": 0.0001,
+   "onsetConfirmed": 0
+  }
+ ],
+ "expected_probabilities_lead_acc_other": [
+  [
+   0.985067,
+   0.014889,
+   4.4e-05
+  ],
+  [
+   0.006556,
+   0.838307,
+   0.155136
+  ],
+  [
+   0.016679,
+   0.464075,
+   0.519246
+  ],
+  [
+   0.985884,
+   0.014115,
+   0.0
+  ],
+  [
+   0.001198,
+   0.617569,
+   0.381233
+  ],
+  [
+   0.984874,
+   0.015124,
+   2e-06
+  ],
+  [
+   0.982821,
+   0.017105,
+   7.4e-05
+  ],
+  [
+   0.002737,
+   0.481935,
+   0.515328
+  ],
+  [
+   0.000186,
+   0.380809,
+   0.619005
+  ]
+ ],
+ "expected_lead_line": [
+  [
+   0.0,
+   1.0,
+   72
+  ],
+  [
+   1.0,
+   2.0,
+   74
+  ],
+  [
+   2.0,
+   2.5,
+   76
+  ],
+  [
+   2.5,
+   3.0,
+   72
+  ]
+ ]
+}
