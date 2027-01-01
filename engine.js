@@ -96,7 +96,7 @@ export function noteDecoder(sensitivity, out) {
   };
 }
 
-async function basicPitch(samples, sensitivity, progress) {
+async function basicPitch(samples, sensitivity, progress, observeFrame) {
   let model;
   const out=[], decoder=noteDecoder(sensitivity,out);
   const input=new Float32Array(WINDOW);
@@ -130,7 +130,10 @@ async function basicPitch(samples, sensitivity, progress) {
       for(let f=0;f<count;f++) {
         const t=(base+f*STEP/count)/RATE;
         if(t>=samples.length/RATE) break;
-        decoder.frame(t,frames,onsets,(f+TRIM)*PITCH_COUNT);
+        const at=(f+TRIM)*PITCH_COUNT;
+        decoder.frame(t,frames,onsets,at);
+        // Trial-only observation: native model rows, never digital-silence placeholders.
+        if(observeFrame)observeFrame(t,frames,onsets,at);
       }
     } finally { tf.dispose(tensors); }
     progress(Math.min(1,(base+STEP)/samples.length));
@@ -273,12 +276,12 @@ function alignSpectralTransitions(notes) {
   }
 }
 
-export async function analyzeSamples(samples,sensitivity=.5,progress=()=>{},method='ai') {
+export async function analyzeSamples(samples,sensitivity=.5,progress=()=>{},method='ai',observeFrame) {
   if(!(samples instanceof Float32Array)||samples.length===0)throw new Error("音声データが空です。MP3またはWAVを選び直してください。");
   if(!Number.isFinite(sensitivity)||sensitivity<0||sensitivity>1)throw new Error("採譜感度の値が範囲外です。");
   if(!["ai","spectral"].includes(method))throw new Error("採譜方式を選び直してください。");
   progress(0);
-  const notes=method==="spectral" ? await spectral(samples,sensitivity,progress) : await basicPitch(samples,sensitivity,progress);
+  const notes=method==="spectral" ? await spectral(samples,sensitivity,progress) : await basicPitch(samples,sensitivity,progress,observeFrame);
   progress(1);
   return measureStrength(notes,samples,RATE).sort((a,b)=>a.start-b.start||a.pitch-b.pitch);
 }
